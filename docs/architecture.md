@@ -9,8 +9,6 @@
 
 ## 1. What the prototype tells us
 
-The prototype is static HTML with synthetic data and `localStorage` state. Its README says there is no API, authentication, hardware, AI, grading service or credential issuance. Roles are switchable for UI review only and are **not** an authorization model. Treat it as a UX and scope statement, not a specification.
-
 **Product:** a multi-tenant education platform for institutions (universities, schools, training academies, corporate academies) that teaches industrial IoT and climate skills. Its distinguishing idea is that **learning is backed by real or simulated hardware evidence and ends in a verifiable credential**, mirroring how Carbon Passport ends in a verified passport.
 
 | Prototype module | Main screens | Primary role |

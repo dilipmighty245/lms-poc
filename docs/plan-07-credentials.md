@@ -3,13 +3,13 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The seven screens of `07_credentials.html`: Skill Wallet, Skill Passport, Examiner workspace, Evidence review, Credential policies, Credential registry, Public verification.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2), [plan-03-assessment.md](plan-03-assessment.md) (finalised evaluations), [plan-04-practical-labs.md](plan-04-practical-labs.md) (frozen evidence manifests, provenance), architecture.md sections 3 and 4.4.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2), [plan-03-assessment.md](plan-03-assessment.md) (finalised evaluations), [plan-04-practical-labs.md](plan-04-practical-labs.md) (frozen evidence manifests, provenance), architecture.md sections 3 and 4.4.
 
 This module is the product's differentiator and its highest integrity risk. It is the vertical slice that architecture.md's P2 exit gate describes: *one credential issued from real evidence, verified publicly, then revoked and shown revoked.*
 
 ## 1. Ground rules
 
-Same as phase-1. Module-specific:
+Same as plan 01. Module-specific:
 
 1. **The credential service is the only writer of credential state.** No other module can create, change or revoke a credential.
 2. **Issued versions never mutate.** Corrections create successors. Revocation keeps prior records.
@@ -123,7 +123,7 @@ Eligibility is evaluated server-side by the shared rules engine over the frozen 
 
 ## 7. Dependencies and out of scope
 
-- Needs plans 03 and 04 for finalised evaluations and frozen manifests. Needs phase-1 M2 and MFA from phase-1 M6.
+- Needs plans 03 and 04 for finalised evaluations and frozen manifests. Needs plan 01 M2 and MFA from plan 01 M6.
 - The shared credential library is extracted with the Carbon Passport team (D2).
 - Out of scope: accreditation or recognition claims (the prototype marks credentials as demo and not accredited, and any accreditation is a separate business and legal process), blockchain anchoring, wallet apps, open badge export (a later option), employer verification portals.
 

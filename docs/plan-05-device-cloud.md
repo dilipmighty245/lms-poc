@@ -3,11 +3,11 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The nine screens of `05_device_cloud.html`: Laboratory dashboard, Inventory, Device profile, Provisioning, Assignment, VEERA Bridge, SaurEdge gateway, Telemetry explorer, Diagnostics and sync.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2), architecture.md section 4.5 (device and lab path), and the shared SaurEdge ingestion and device-trust capabilities in the `carbon-poc` repository.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2), architecture.md section 4.5 (device and lab path), and the shared SaurEdge ingestion and device-trust capabilities in the `carbon-poc` repository.
 
 ## 1. Ground rules
 
-Same as phase-1, plus the hardware rules from architecture.md: industrial devices are **read-only**, classroom commands are an **allow-list**, every device has a verified identity, and simulator data is labelled synthetic. Everything the prototype marks "Synthetic", "Demo" or "Illustrative" must be replaced by measured state or removed.
+Same as plan 01, plus the hardware rules from architecture.md: industrial devices are **read-only**, classroom commands are an **allow-list**, every device has a verified identity, and simulator data is labelled synthetic. Everything the prototype marks "Synthetic", "Demo" or "Illustrative" must be replaced by measured state or removed.
 
 ## 2. What the prototype shows
 
@@ -115,7 +115,7 @@ Bridge protocol: the Bridge stores each event locally before acknowledging it, r
 
 ## 7. Dependencies and out of scope
 
-- Needs phase-1 M2, the carbon-poc ingestion and trust registry (as a contract), TimescaleDB and an MQTT broker.
+- Needs plan 01 M2, the carbon-poc ingestion and trust registry (as a contract), TimescaleDB and an MQTT broker.
 - Plan 04 consumes this module's sessions and windows. Plan 10 shows device-trust state in Cyber Shield.
 - Out of scope: firmware updates over the air, remote actuation of industrial equipment, new protocols beyond serial JSON and Modbus RTU, fleet management across tenants.
 
@@ -143,7 +143,7 @@ Bridge protocol: the Bridge stores each event locally before acknowledging it, r
 
 1. **Bridge desktop app.** Build it in this effort, or specify the protocol and build later? Recommendation: specify and test the protocol with a reference client first, ship the desktop app after.
 2. **Shared services.** Call the carbon-poc ingestion and trust registry as services, or extract them to shared packages? Matches architecture decision 1.
-3. **Per-tenant or shared TimescaleDB.** Follows the tenancy tier decision in phase-1 D6.
+3. **Per-tenant or shared TimescaleDB.** Follows the tenancy tier decision in plan 01 D6.
 4. **First real device path** for P2: the VEERA kit, SaurEdge, or simulator only. Recommendation: simulator first.
 5. **Credential issuing:** certificates per device or tokens. Recommendation: whatever the carbon-poc trust registry already uses.
 6. **Telemetry retention** per tenant, and whether evidence-linked windows are exempt from deletion.

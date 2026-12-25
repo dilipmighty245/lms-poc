@@ -3,11 +3,11 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The seven screens of `08_institution.html`: Institution dashboard, Institution & branding, Campuses & departments, Users & roles, Teaching dashboard, Cohorts, Learner roster.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2). Phase-1 introduces the Institution, User, Role and RoleBinding nodes, the authoriser and the minimal tenant and user creation APIs. **This plan owns everything an institution administrator or teacher does with them**, and reconciles with phase-1 rather than duplicating it.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2). Plan 01 introduces the Institution, User, Role and RoleBinding nodes, the authoriser and the minimal tenant and user creation APIs. **This plan owns everything an institution administrator or teacher does with them**, and reconciles with plan 01 rather than duplicating it.
 
 ## 1. Ground rules
 
-Same as phase-1. The administrative surfaces here are the ones that can quietly break RBAC (role assignment) and privacy (rosters, exports, bulk import), so the invariants from phase-1 section 2.2 are tested again at this layer.
+Same as plan 01. The administrative surfaces here are the ones that can quietly break RBAC (role assignment) and privacy (rosters, exports, bulk import), so the invariants from plan 01 section 2.2 are tested again at this layer.
 
 ## 2. What the prototype shows
 
@@ -45,27 +45,27 @@ This module defines the permissions that manage identity and scope.
 | Lab Admin | structure:read | Campus or lab scope |
 | Everyone | user:read on self, profile edit | Self |
 
-Invariants (extending phase-1):
+Invariants (extending plan 01):
 
 - **No privilege escalation:** an actor cannot grant a role containing any permission they do not hold, or at a wider scope than theirs.
 - **Last administrator:** the last Institution Admin of a tenant cannot be removed, suspended or downgraded.
 - **Scope is part of the binding.** Teacher access to a roster is a binding to a cohort or department, never a global role name.
 - **Platform Admin does not manage tenant users.** Tenant administrators own their directory. Platform support access is a separate, audited grant (plan 09).
 - `roster:export` is separate from `roster:read` and carries rate limits and audit.
-- Role changes take effect on the next request, because permissions are resolved per request (phase-1).
+- Role changes take effect on the next request, because permissions are resolved per request (plan 01).
 
 ## 4. Data model
 
-Extends the phase-1 Institution tree.
+Extends the plan 01 Institution tree.
 
 ```
 Institution
 ├─ Profile                  (name, slug, type, country, contact, brand: colour, logo ref, state)
 ├─ Campuses → Departments   (name, head user ref, labs refs → plan 05, state)
-├─ Users                    (phase-1 node, extended: state invited|active|suspended|removed,
+├─ Users                    (plan 01 node, extended: state invited|active|suspended|removed,
 │                             externalID for imports, createdVia invite|import|admin)
 ├─ Invitations              (email hash or address ref, role bindings to apply, expiry, state)
-├─ RoleBindings             (phase-1, scope kinds: tenant | campus | department | cohort | course)
+├─ RoleBindings             (plan 01, scope kinds: tenant | campus | department | cohort | course)
 └─ Cohorts                  (name, course version ref, schedule, state pending|active|closed)
    └─ Memberships           (user, role in cohort learner|teacher, from, to)
 ```
@@ -96,7 +96,7 @@ Modules `directory` and `cohorts` inside the single deployable.
 | `POST /role-bindings`, `DELETE /role-bindings/{id}` | `role:assign`, `role:revoke` | Escalation and last-admin checks |
 | `POST /imports` | `import:run` | See below |
 | `POST /cohorts`, `PATCH`, `POST .../close` | `cohort:manage` | Course version pinned |
-| `PUT /cohorts/{id}/memberships` | `cohort:enrol` | Also creates enrolments (phase-1) |
+| `PUT /cohorts/{id}/memberships` | `cohort:enrol` | Also creates enrolments (plan 01) |
 | `GET /cohorts/{id}/roster` | `roster:read` | Paginated, scoped |
 | `GET .../roster/export` | `roster:export` | Audited, rate limited |
 | `GET /dashboard/institution`, `/dashboard/teaching` | by role | Derived aggregates only |
@@ -119,8 +119,8 @@ Modules `directory` and `cohorts` inside the single deployable.
 
 ## 7. Dependencies and out of scope
 
-- Needs phase-1 M1 and M2, the notification service in plan 11 for invitations, and plan 01 data for progress.
-- Out of scope: single sign-on and directory sync (follows phase-1 decision D2), fee and billing management, timetabling, attendance capture, parent portals, learner transfer between tenants, and multi-campus reporting beyond counts.
+- Needs plan 01 M1 and M2, the notification service in plan 11 for invitations, and plan 01 data for progress.
+- Out of scope: single sign-on and directory sync (follows plan 01 decision D2), fee and billing management, timetabling, attendance capture, parent portals, learner transfer between tenants, and multi-campus reporting beyond counts.
 
 ## 8. Testing and gates
 

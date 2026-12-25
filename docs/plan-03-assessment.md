@@ -3,11 +3,11 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The five screens of `03_assessment.html`: Assessment builder, Question bank, Quiz / exam, Assignments, Grading & rubric.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2), [plan-02-course-authoring.md](plan-02-course-authoring.md) (versioned courses, stable outcome IDs, checklist hook).
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2), [plan-02-course-authoring.md](plan-02-course-authoring.md) (versioned courses, stable outcome IDs, checklist hook).
 
 ## 1. Ground rules
 
-Same as phase-1: production code, no mock data, Nexus graph as system of record for definitions and decisions, one authoriser, tenant from identity, tenant-scoped repository. One addition specific to this module: **correct answers and rubric internals never leave the server** until policy allows.
+Same as plan 01: production code, no mock data, Nexus graph as system of record for definitions and decisions, one authoriser, tenant from identity, tenant-scoped repository. One addition specific to this module: **correct answers and rubric internals never leave the server** until policy allows.
 
 ## 2. What the prototype shows
 
@@ -66,7 +66,7 @@ Graph (under Institution)
 PostgreSQL
 ├─ attempts, attempt_answers         (learner, assessment version, started/submitted, server-side score)
 ├─ submissions                       (learner, assignment, revision, text, file refs, submitted_at)
-└─ audit, outbox                     (shared with phase-1)
+└─ audit, outbox                     (shared with plan 01)
 
 Object storage: submitted files, with hash and content type recorded
 ```
@@ -109,7 +109,7 @@ Errors are generic where they could leak ("not available" instead of "limit reac
 
 ## 7. Dependencies and out of scope
 
-- Needs plan 02 (course version, outcome IDs, checklist hook) and phase-1 enrolments.
+- Needs plan 02 (course version, outcome IDs, checklist hook) and plan 01 enrolments.
 - The grading gate "evidence must be submitted" is generalised: the evaluation references a submission, and for practical work that is plan 04's evidence manifest.
 - Out of scope: proctoring, plagiarism detection, adaptive testing, peer review, AI-assisted grading, and any claim about exam validity or accreditation.
 

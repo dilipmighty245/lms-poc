@@ -3,17 +3,17 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The five screens of `11_access_support.html`: Sign in, My profile, Notifications, Help & support, All screens directory.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2). **Sign-in and authentication are already specified there** (argon2id, short-lived asymmetric tokens, refresh cookie, MFA for admins, `GET /me`) and are not redone here. This plan covers what surrounds them: account self-service, recovery, notifications, support, and navigation.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2). **Sign-in and authentication are already specified there** (argon2id, short-lived asymmetric tokens, refresh cookie, MFA for admins, `GET /me`) and are not redone here. This plan covers what surrounds them: account self-service, recovery, notifications, support, and navigation.
 
 ## 1. Ground rules
 
-Same as phase-1. Specific to this module: these are the surfaces every user touches, including children, and the account-recovery and notification paths are the usual routes for account takeover and data leaks. Security of the recovery flow matters as much as the sign-in itself.
+Same as plan 01. Specific to this module: these are the surfaces every user touches, including children, and the account-recovery and notification paths are the usual routes for account takeover and data leaks. Security of the recovery flow matters as much as the sign-in itself.
 
 ## 2. What the prototype shows
 
 | Screen | Shows | Implied rule |
 | --- | --- | --- |
-| Sign in | Institution (read-only), workspace (role) selector, enter. *Not a secure sign-in service* | Replaced by phase-1 sign-in. The role selector disappears |
+| Sign in | Institution (read-only), workspace (role) selector, enter. *Not a secure sign-in service* | Replaced by plan 01 sign-in. The role selector disappears |
 | My profile | Display name, email, language (English, French, Telugu), time zone, a privacy note, link to settings | Self-editable preferences. The prototype's role-switching note is a reminder it is not an authorisation boundary |
 | Notifications | Activity updates: upcoming practical, course update, assessment reminder, each linking to its screen | Event-driven, per role |
 | Help & support | Request form (category: academic help, device connection, account access, other; description) and quick guides (connect a VEERA board, start a course, verify a credential). Toast: *no message sent* | A real request needs a destination and an owner |
@@ -51,7 +51,7 @@ Role map: every role has `profile`. `notifications` is given to Student, Teacher
 
 ```
 Graph (under Institution)
-├─ Users (phase-1)            + preferences: language, timezone, notification channels, display name
+├─ Users (plan 01)            + preferences: language, timezone, notification channels, display name
 ├─ MfaFactors                 (user, type totp|webauthn, label, state, enrolledAt, lastUsedAt)
 │                              secrets held in the secret store, never in the graph
 └─ PrivacyRequests            (user, type export|deletion, state, requestedAt, fulfilledBy, completedAt)
@@ -97,7 +97,7 @@ Real-time delivery of new notifications uses server-sent events from the same ou
 
 | Screen | Real data | Dropped or changed |
 | --- | --- | --- |
-| Sign in | Phase-1 sign-in, tenant resolved from the account, forgot-password link, MFA step | Institution field, workspace role selector, "not a secure sign-in" note |
+| Sign in | Plan 01 sign-in, tenant resolved from the account, forgot-password link, MFA step | Institution field, workspace role selector, "not a secure sign-in" note |
 | My profile | Real display name, verified email, language, time zone, MFA factors, sessions with revoke, password change, export and deletion request, link to privacy settings | Fixed "Alex Learner" and `example.invalid` email, role-dependent name, "no real account" warning |
 | Notifications | Real inbox with unread state, links honouring permissions, preferences | Fixed three rows and "synthetic" notice. Available to every role |
 | Help & support | Real request form with category, a request list with status and replies, quick guides filtered by role | "Create demo request" toast, guide links to screens the user cannot open |
@@ -107,8 +107,8 @@ Languages offered are those with reviewed translations. The prototype's Telugu a
 
 ## 7. Dependencies and out of scope
 
-- Needs phase-1 M1 and M2 and the phase-1 M6 MFA work. Notification types are contributed by plans 01 to 10. Privacy request fulfilment depends on plan 08 (user lifecycle) and plan 10 (retention and audit).
-- Out of scope: single sign-on (the OIDC migration path is an interface in phase-1 and a decision below), chat or live support, knowledge-base authoring, push notifications to mobile, SMS, and any claim of regulatory compliance.
+- Needs plan 01 M1 and M2 and the plan 01 M6 MFA work. Notification types are contributed by plans 01 to 10. Privacy request fulfilment depends on plan 08 (user lifecycle) and plan 10 (retention and audit).
+- Out of scope: single sign-on (the OIDC migration path is an interface in plan 01 and a decision below), chat or live support, knowledge-base authoring, push notifications to mobile, SMS, and any claim of regulatory compliance.
 
 ## 8. Testing and gates
 
@@ -140,7 +140,7 @@ Languages offered are those with reviewed translations. The prototype's Telugu a
 3. **Email provider** and the sender domain, including per-tenant branding limits (plan 08).
 4. **Child learners and recovery:** who can reset a young learner's credentials (a teacher, a guardian, the institution)? This is a safeguarding design question.
 5. **Languages** supported at launch and who owns translations.
-6. **OIDC migration:** whether sessions and MFA move to the identity provider and what remains local. Follows phase-1 D2.
+6. **OIDC migration:** whether sessions and MFA move to the identity provider and what remains local. Follows plan 01 D2.
 7. **Notification coverage for roles** that the prototype leaves out (Lab Admin, Examiner, Platform roles, Content Author). Recommendation: all roles get notifications.
 
 ## 11. Risks

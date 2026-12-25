@@ -1,4 +1,4 @@
-# Carbon LMS — Initial Build Plan: Sign-in and Learning Module (production code)
+# Carbon LMS — Plan 01: Sign-in and Learning Module
 
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\

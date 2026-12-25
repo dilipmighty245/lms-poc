@@ -3,11 +3,11 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The three screens of `02_course_authoring.html`: Course studio, Course builder, Publish & versions.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (milestones M0 to M2: foundation, authz, audit) and its minimal authoring path (4.4), which this plan replaces with the full workflow.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (milestones M0 to M2: foundation, authz, audit) and its minimal authoring path (4.4), which this plan replaces with the full workflow.
 
 ## 1. Ground rules
 
-Same as the phase-1 plan: production code only, no mock data or demo wording, Nexus graph as system of record, server-side deny-by-default authorisation through the single authoriser, tenant from the verified identity, tenant-scoped repository for all graph access. Nothing is re-decided here.
+Same as plan 01: production code only, no mock data or demo wording, Nexus graph as system of record, server-side deny-by-default authorisation through the single authoriser, tenant from the verified identity, tenant-scoped repository for all graph access. Nothing is re-decided here.
 
 ## 2. What the prototype shows
 
@@ -21,7 +21,7 @@ The role map gives `author`, `builder`, `publish` to **Teacher** and **Content A
 
 ## 3. RBAC
 
-New permissions (extending the code-defined set from phase-1):
+New permissions (extending the code-defined set from plan 01):
 
 | Permission | Meaning |
 | --- | --- |
@@ -51,14 +51,14 @@ The prototype's Teacher access to `publish` is not copied: it would let one pers
 
 ## 4. Graph data model
 
-Extends the phase-1 tree. Phase-1 defines `Courses → CourseVersions → Modules → Lessons`. This plan adds:
+Extends the plan 01 tree. Plan 01 defines `Courses → CourseVersions → Modules → Lessons`. This plan adds:
 
 ```
 Institution
 └─ Courses
    ├─ CourseAssignments        (user, role: author|reviewer, assignedBy)
    └─ CourseVersions           (number, state, createdFrom, outcomes[], prerequisites[], duration, category)
-      ├─ Modules / Lessons     (as phase-1, with order and a stable ID across versions)
+      ├─ Modules / Lessons     (as plan 01, with order and a stable ID across versions)
       ├─ PublicationChecks     (check key, status, evidence reference)
       └─ ReviewRecords         (reviewer, decision approve|return, comment, at)
 ```
@@ -104,7 +104,7 @@ Actions the actor lacks permission for are hidden using `/me`. The server still 
 
 ## 7. Dependencies and out of scope
 
-- Needs phase-1 M2 (authoriser, audit) and the phase-1 Course, Version, Module and Lesson nodes.
+- Needs plan 01 M2 (authoriser, audit) and the plan 01 Course, Version, Module and Lesson nodes.
 - Checklist entries from plan 03 (rubrics) and plan 04 (lab requirements) appear when those land.
 - Out of scope: video upload and transcoding, SCORM or LTI import, localisation, per-learner content variants, marketplace sharing of courses between tenants.
 

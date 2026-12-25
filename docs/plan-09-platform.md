@@ -3,11 +3,11 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The five screens of `09_platform.html`: Platform dashboard, Tenant directory, Provision institution, Graph explorer, Operations & jobs.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2; M1 introduces bootstrap and a minimal tenant provisioning flow, which this plan extends to the full lifecycle), architecture.md section 4.3, and `tenant_isolation_silo_model.md` in the `carbon-poc` repository.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2; M1 introduces bootstrap and a minimal tenant provisioning flow, which this plan extends to the full lifecycle), architecture.md section 4.3, and `tenant_isolation_silo_model.md` in the `carbon-poc` repository.
 
 ## 1. Ground rules
 
-Same as phase-1. This module operates **above** the tenants, which makes it the most dangerous surface in the product: a mistake here is cross-tenant. Two rules drive the design:
+Same as plan 01. This module operates **above** the tenants, which makes it the most dangerous surface in the product: a mistake here is cross-tenant. Two rules drive the design:
 
 1. **Platform principals are separate from tenant principals.** A platform role never grants access to a tenant's learner data.
 2. **Everything platform-level is metadata and control, not content.** No screen in this module shows learners, grades, evidence or telemetry.
@@ -75,10 +75,10 @@ Tenant states: `requested → provisioning → active ⇄ suspended → offboard
 
 Rules:
 
-- **The tenant record is the single source of routing.** The gateway resolves a verified identity to a tenant through it. There is no header or query override (phase-1).
+- **The tenant record is the single source of routing.** The gateway resolves a verified identity to a tenant through it. There is no header or query override (plan 01).
 - **Provisioning is an idempotent, resumable workflow.** Each stage records its result, so a retry after a failure resumes and never duplicates. The run is keyed by an idempotency key supplied by the caller.
 - **Region is a placement constraint,** not a label. It binds the tenant's stores and backups to a region, and changing it is a migration, not an edit. Slug is immutable (plan 08).
-- **Tiers (D2):** `shared` (one graph with application-level scoping, per phase-1 D6) or `silo` (dedicated graph runtime and stores, per the silo model). The tenant-scoped repository from phase-1 makes both possible, and the tier is recorded per tenant.
+- **Tiers (D2):** `shared` (one graph with application-level scoping, per plan 01 D6) or `silo` (dedicated graph runtime and stores, per the silo model). The tenant-scoped repository from plan 01 makes both possible, and the tier is recorded per tenant.
 - **Offboarding** produces a tenant export, holds data for the retention period, then deletes across graph, PostgreSQL, TimescaleDB, object storage, secrets and backups. Each store reports completion. Credentials already issued keep a verifiable minimal public record only if policy says so (plan 07, D5).
 
 ## 5. Backend
@@ -116,13 +116,13 @@ Destructive actions show the second approver required, the retention hold and th
 
 ## 7. Dependencies and out of scope
 
-- Needs phase-1 M1 and M2, plan 08 (slug rules, first admin invitation), plan 10 (audit service, security state) and the platform audit ledger.
+- Needs plan 01 M1 and M2, plan 08 (slug rules, first admin invitation), plan 10 (audit service, security state) and the platform audit ledger.
 - Cloud and Kubernetes provisioning for silo tenants depends on the carbon-poc silo work and is a separate engineering effort. This plan defines the contract: a tenant record in, a runtime reference out.
 - Out of scope: billing and metering, marketplace, cross-tenant analytics, support ticketing, status page, and any platform operator access to tenant content.
 
 ## 8. Testing and gates
 
-- **Cross-tenant suite (phase-1 gate), rerun here:** read, write, list and watch denied across tenants, including through platform endpoints.
+- **Cross-tenant suite (plan 01 gate), rerun here:** read, write, list and watch denied across tenants, including through platform endpoints.
 - **No-content test:** no platform endpoint or response contains a learner, evaluation, evidence or telemetry record, checked by schema allow-list.
 - **Support grant tests:** no grant, expired, revoked, wrong tenant, self-approval, each denied. Actions under a valid grant appear in the tenant's audit.
 - **Provisioning chaos tests:** kill the run at every stage, resume, and end with exactly one tenant and no orphaned resources. Duplicate idempotency keys return the same run.
@@ -144,7 +144,7 @@ Destructive actions show the second approver required, the retention hold and th
 ## 10. Decisions needed
 
 1. **Split platform roles** into operator, security and owner (recommended), or keep one Platform Admin for the first release with two-person approval on destructive actions?
-2. **Tenancy tier for the first release:** shared graph with application scoping (cheaper, assumed in phase-1) or silo runtime (the prototype's stated target). Both are modelled, which one is built first?
+2. **Tenancy tier for the first release:** shared graph with application scoping (cheaper, assumed in plan 01) or silo runtime (the prototype's stated target). Both are modelled, which one is built first?
 3. **Regions and residency.** Which regions are supported at launch and what does each bind (stores, backups, support access location)?
 4. **Support access policy:** maximum duration, who may approve, whether tenant admin consent is required (recommended) or only notification.
 5. **Offboarding retention period** and deletion confirmation across backups. Needs legal review.
@@ -156,4 +156,4 @@ Destructive actions show the second approver required, the retention hold and th
 - **Standing privileged access** (a platform admin who can read anything) is exactly what the prototype's single role invites. Time-boxed grants replace it.
 - **Half-provisioned tenants** from a failed run could be reachable or leak resources. Tenants are not `active` until the isolation check passes.
 - **Deletion mistakes** are irreversible. Two-person approval, a hold period and per-store confirmation reduce the risk.
-- **Cost** of silo runtimes for small institutions (phase-1 D6), which affects the whole tier decision.
+- **Cost** of silo runtimes for small institutions (plan 01 D6), which affects the whole tier decision.

@@ -3,11 +3,11 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The four screens of `04_practical_labs.html`: Projects & labs, Live lab session, Evidence submission, Lab bookings.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2), [plan-02-course-authoring.md](plan-02-course-authoring.md), [plan-03-assessment.md](plan-03-assessment.md) (submissions and evaluations). Device and telemetry details are owned by plan 05.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2), [plan-02-course-authoring.md](plan-02-course-authoring.md), [plan-03-assessment.md](plan-03-assessment.md) (submissions and evaluations). Device and telemetry details are owned by plan 05.
 
 ## 1. Ground rules
 
-Same as phase-1. Two rules specific to this module, both from architecture.md:
+Same as plan 01. Two rules specific to this module, both from architecture.md:
 
 1. **Simulator data is always labelled synthetic** and can never be presented as, or counted as, live hardware evidence.
 2. **A browser never commands industrial equipment.** The prototype itself warns of this. It is enforced in the backend, not only in the UI text.

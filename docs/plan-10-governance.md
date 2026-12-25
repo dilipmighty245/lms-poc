@@ -3,13 +3,13 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The four screens of `10_governance.html`: Analytics & reports, Cyber Shield, Audit trail, Settings & privacy.\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2; its audit decision D1 puts the ledger in PostgreSQL), architecture.md sections 3 and 4.3, and the shared CyberShield capability of Carbon Passport.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2; its audit decision D1 puts the ledger in PostgreSQL), architecture.md sections 3 and 4.3, and the shared CyberShield capability of Carbon Passport.
 
 **Source note:** `cybershield_design.md` in `carbon-poc` exists only on the branch `docs/utility-intelligence-cybershield`, which I could not read from the local checkout. This plan relies on architecture.md and the prototype for Cyber Shield and states where the carbon-poc design should be reconciled (D5).
 
 ## 1. Ground rules
 
-Same as phase-1, with three module-specific rules:
+Same as plan 01, with three module-specific rules:
 
 1. **The audit ledger is append-only and tamper-evident,** written by the platform, never by feature code editing a table.
 2. **Analytics are derived from real records and protected against disclosing individuals,** particularly children.
@@ -65,7 +65,7 @@ PostgreSQL (authoritative)
 │                   result success|denied|error, reason code, request_id, source ip class,
 │                   prev_hash, hash)
 ├─ audit_checkpoints (tenant, seq range, merkle or chain root, signed, anchored_at)
-├─ outbox             (shared with phase-1)
+├─ outbox             (shared with plan 01)
 └─ analytics rollups  (tenant, scope, metric, period, value, n, computed_at)
 
 Graph (under Institution)
@@ -108,7 +108,7 @@ Settings are consumed by other modules through one server-side check (for exampl
 
 ## 7. Dependencies and out of scope
 
-- Needs phase-1 M2 (audit foundation), every other module's events, real learning records for analytics, plan 08 for scopes, plan 09 for the platform audit and security metadata.
+- Needs plan 01 M2 (audit foundation), every other module's events, real learning records for analytics, plan 08 for scopes, plan 09 for the platform audit and security metadata.
 - Out of scope: SIEM integration, anomaly detection, predictive analytics, individual learner analytics (plan 06), customer-facing compliance reports, and any statement of regulatory compliance.
 
 ## 8. Testing and gates
@@ -116,7 +116,7 @@ Settings are consumed by other modules through one server-side check (for exampl
 - **Immutability:** the application database role cannot update or delete ledger rows. A test attempts both.
 - **Chain tests:** tampering with an event or removing one is detected by verification and by a checkpoint comparison.
 - **Atomicity:** forcing a failure after the state change and before the event rolls both back.
-- **Coverage check in CI:** every state-changing route declares its audit event, and the route-permission test from phase-1 is extended to check it.
+- **Coverage check in CI:** every state-changing route declares its audit event, and the route-permission test from plan 01 is extended to check it.
 - **No-PII test:** event payloads are checked against a schema allow-list. Names, emails and free text are rejected.
 - **Scope tests:** Lab Admin sees device events only, Examiner sees assigned engagements only, other tenants never.
 - **Threshold tests:** small cohorts are suppressed, and a differencing attack across two scopes is blocked.
@@ -136,7 +136,7 @@ Settings are consumed by other modules through one server-side check (for exampl
 
 ## 10. Decisions needed
 
-1. **Audit store.** PostgreSQL ledger with an append-only role (recommended, from phase-1 D1), or a dedicated log store?
+1. **Audit store.** PostgreSQL ledger with an append-only role (recommended, from plan 01 D1), or a dedicated log store?
 2. **Checkpoint custody.** Where signed checkpoints live so the application cannot rewrite them.
 3. **Privacy floors.** Which settings the platform fixes for every tenant (AI off by default for children, public fields minimum, threshold *k*)? Needs legal and product review. The plan makes no compliance claim.
 4. **Retention periods** for audit and analytics rollups, and legal-hold handling.

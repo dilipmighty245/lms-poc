@@ -3,11 +3,11 @@
 **Date:** 25 December 2026\
 **Status:** Proposed. Needs approval before any code is written.\
 **Scope:** The five screens of `06_learning_intelligence.html`: Learning Agent, Learning progress, Intervention Desk, Career pathways, Shared learner progress (Parent / Mentor).\
-**Builds on:** [phase-1-plan-first-screens.md](phase-1-plan-first-screens.md) (M0 to M2), [plan-03-assessment.md](plan-03-assessment.md) (evaluations, outcomes), [plan-04-practical-labs.md](plan-04-practical-labs.md) (practical results). This module is phase P3 in architecture.md and depends on real learning records existing first.
+**Builds on:** [plan-01-learning.md](plan-01-learning.md) (M0 to M2), [plan-03-assessment.md](plan-03-assessment.md) (evaluations, outcomes), [plan-04-practical-labs.md](plan-04-practical-labs.md) (practical results). This module is phase P3 in architecture.md and depends on real learning records existing first.
 
 ## 1. Ground rules
 
-Same as phase-1. Module-specific, from architecture.md section 4.3:
+Same as plan 01. Module-specific, from architecture.md section 4.3:
 
 1. **Deterministic rules first. The agent must work with AI turned off.** AI, if ever added, is optional per tenant, off by default for children where required, and advisory.
 2. **The agent suggests only.** It never writes grades, evaluations, eligibility, credentials or enrolments. This is enforced by its permissions, not by promise.

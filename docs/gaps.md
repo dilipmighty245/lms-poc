@@ -2,7 +2,7 @@
 
 **Date:** 25 December 2026\
 **Status:** Working register. Update as gaps are closed.\
-**Source:** `Carbon_LMS_Module_Wise_HTML.zip` (13 Dec 2026). Each gap is something the prototype does not define, contradicts, or fakes, and that production needs settled. The module plans ([phase 1](phase-1-plan-first-screens.md), [02](plan-02-course-authoring.md) to [11](plan-11-access-support.md)) carry the detail and the decision for each.
+**Source:** `Carbon_LMS_Module_Wise_HTML.zip` (13 Dec 2026). Each gap is something the prototype does not define, contradicts, or fakes, and that production needs settled. The module plans ([plan 01](plan-01-learning.md), [02](plan-02-course-authoring.md) to [11](plan-11-access-support.md)) carry the detail and the decision for each.
 
 The prototype is a UX and scope statement. Its role map is a navigation list only, and every figure in it is synthetic.
 
@@ -10,12 +10,12 @@ The prototype is a UX and scope statement. Its role map is a navigation list onl
 
 | # | Gap | Why it matters | Where handled |
 | --- | --- | --- | --- |
-| X1 | The role map is the whole access model: role to screens, with no permissions, scopes or data rules | Cannot answer who sees whose data or who may change what | Phase 1, section 2 |
-| X2 | A role switcher and a password-less "demo workspace" sign-in stand in for authentication | Not an authorisation boundary. Must be removed | Phase 1, plan 11 |
+| X1 | The role map is the whole access model: role to screens, with no permissions, scopes or data rules | Cannot answer who sees whose data or who may change what | Plan 01, section 2 |
+| X2 | A role switcher and a password-less "demo workspace" sign-in stand in for authentication | Not an authorisation boundary. Must be removed | Plan 01, plan 11 |
 | X3 | State, gates and scoring run in the browser with `localStorage` | Every gate and score must move server-side | All plans |
 | X4 | Every number, name and status is a fixture (100 learners, 98% quality, Alex Learner, etc.) | Must not be read as requirements. Screens show real data or are hidden | All plans |
 | X5 | No retention, erasure or consent model for learner data, though learners may be children | Needs design and legal review. No compliance claim is made | Plans 06, 08, 10, 11 |
-| X6 | No tenancy tier decision: the prototype assumes a graph runtime per institution | Cost against small schools. The graph itself gives no isolation | Phase 1 D6, plan 09 |
+| X6 | No tenancy tier decision: the prototype assumes a graph runtime per institution | Cost against small schools. The graph itself gives no isolation | Plan 01 D6, plan 09 |
 | X7 | No notification coverage for several roles | Lab Admin, Examiner, Platform Admin and Content Author have events to be told about | Plan 11 |
 
 ## 2. Roles
@@ -25,7 +25,7 @@ The prototype is a UX and scope statement. Its role map is a navigation list onl
 | R1 | **"Assigned credential officer" is named in the credential policy but is not one of the eight roles** | Plan 07, D1 |
 | R2 | The Examiner is given the registry, and so the issue button, which contradicts "issuance by a separately authorised principal" | Plan 07 |
 | R3 | A single "Platform Admin" role covers provisioning, security and destructive actions. The plans split it into operator, security and owner (**an addition, not in the prototype**) | Plan 09, D1 |
-| R4 | Teacher has no catalogue screen, though a teacher must see the courses they teach | Phase 1, D3 |
+| R4 | Teacher has no catalogue screen, though a teacher must see the courses they teach | Plan 01, D3 |
 | R5 | Teacher is given `publish`, letting one person write and release content unreviewed | Plan 02 |
 | R6 | Institution Admin has no roster access, though they manage cohort membership | Plan 08, D2 |
 | R7 | Teacher, Institution Admin and Examiner have none of the lab screens, though a teacher grading evidence must see it | Plan 04 |
@@ -34,8 +34,8 @@ The prototype is a UX and scope statement. Its role map is a navigation list onl
 
 ## 3. Module gaps
 
-### 01 Learning (phase 1)
-- No enrolment rules: whether any learner may enrol in any published course (phase 1, D7).
+### 01 Learning (plan 01)
+- No enrolment rules: whether any learner may enrol in any published course (plan 01, D7).
 - Lessons have no video, transcript or attachment source. The prototype says "no video file attached".
 - The catalogue has no content until an authoring path exists.
 - Progress figures have no definition. They are derived from completed lessons of the pinned course version.

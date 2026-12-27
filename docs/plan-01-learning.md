@@ -1,7 +1,7 @@
 # Carbon LMS — Plan 01: Sign-in and Learning Module
 
 **Date:** 25 December 2026\
-**Status:** Proposed. Needs approval before any code is written.\
+**Status:** Implemented on the recommended defaults for D2 to D7 (see section 10). Audit ledger and OpenAPI follow-up designed in `features/plan1-audit-openapi` (D1 decided, section 10).\
 **Scope:** Sign-in plus the five screens of `01_learning.html` (Overview, Course catalogue, My learning, Course overview, Lesson player), with a real backend, real RBAC and the Nexus graph as the system of record.\
 **Builds on:** [architecture.md](architecture.md). Where this plan narrows or changes that document, it says so.
 
@@ -94,7 +94,7 @@ carbon-poc's auth is **not** reused as is. It has a hard-coded fallback JWT secr
 
 ### 4.2 API (REST, OpenAPI first)
 
-The OpenAPI document is written and reviewed before handlers, and the frontend client is generated from it.
+The OpenAPI document (`backend/api/openapi.yaml`) is written and reviewed before handlers. Every operation carries `x-permission` and, if it mutates or is a privileged read, `x-audit`. A Go test compares the route registry with the spec in both directions. The frontend types are generated from it with `@hey-api/openapi-ts` pinned to 0.99.0 (`openapi-typescript` is in maintenance) into `ui/src/generated/`, committed, with a CI regeneration check. Response conformance tests cover the main flows, because a route-metadata match does not prove the payloads agree.
 
 | Endpoint | Permission | Notes |
 | --- | --- | --- |
@@ -109,12 +109,20 @@ The OpenAPI document is written and reviewed before handlers, and the frontend c
 | `GET /me/dashboard` | authenticated | Aggregates of real records only. |
 | Course create, edit draft, publish | `course:create`, `course:publish` | See 4.4. |
 | Tenant provision, user create, role assign | `tenant:provision`, `user:manage`, `role:assign` | Foundation APIs the above depend on. |
+| `GET /audit/events` | `audit:read` (tenant chain), `platform:audit:read` (platform chain) | Cursor pagination `{events, nextCursor}`. The read is itself audited. See 4.3. |
 
-Every mutating call writes an audit event.
+Every mutating call, and every privileged read of another person's data (user list, another learner's outline and lesson completion, the audit read itself), writes an audit event. Login, refresh, logout, bootstrap and startup seeding are covered too, with an anonymous or system actor where no principal is verified yet.
 
-### 4.3 What does not go in the graph
+### 4.3 What does not go in the graph: the audit ledger (decided, D1)
 
-Audit events are an append-only, unbounded log; etcd is the wrong place. architecture.md puts the audit ledger in PostgreSQL, and this plan keeps that. If you want strictly graph-only for the first slice, the alternative is a bounded, short-retention audit node set, which I would not recommend for production. Decision D1.
+Audit events are an append-only, unbounded log, so they live in **PostgreSQL**, not etcd. Decided 27 December 2026.
+
+- **Intent before change.** A Nexus write and a PostgreSQL write cannot share a transaction. For each audited operation the API first commits an `intent` event, then performs the Nexus writes, then commits an `outcome` event linked by `operation_id` (`success`, `denied`, `error`, `partial`, `unknown`, `no_op`). If the intent cannot be committed the request is refused with 503 and nothing changes, including sign-in. A crash after the intent leaves an intent with no outcome, which is flagged as unresolved and alerted on. It is never silently complete. Plan 10's wording "same transaction as the state change" is amended to this guarantee.
+- **Hash chain.** One chain per tenant and one platform chain. Appends take a per-chain advisory lock, read the head, insert `seq = head + 1` and commit, then release before any Nexus work. `UNIQUE(chain_id, seq)`.
+- **Append-only by privilege.** The runtime role has INSERT and SELECT only. A separate migration owner role runs a one-shot migrate command.
+- **Identifiers, not personal data.** The event schema is an allow-list (plan 10). No emails, names, slugs, free text, tokens or raw IPs.
+- **Not in this slice:** externally signed checkpoints, partitioning and retention expiry. Until they exist the documented claim is only: append-only for the application role and locally verifiable. A database owner can rewrite history undetectably.
+- **Existing tenants.** Roles are stored per tenant at provisioning, so a one-time migration command adds `audit:read` to each tenant's `institution_admin` role.
 
 ### 4.4 Getting real content in without mocks
 
@@ -168,7 +176,7 @@ No estimates: they need discovery, especially the Nexus compile flow and local e
 
 ## 8. Decisions needed
 
-- **D1. Audit store.** PostgreSQL ledger as in architecture.md (recommended), or graph-only with bounded retention?
+- **D1. Audit store.** **Decided: PostgreSQL ledger**, intent before change, fail closed (section 4.3).
 - **D2. Identity.** Local password auth behind an interface for the first slice (recommended), or integrate an OIDC provider from day one? Which provider?
 - **D3. Teacher catalogue access.** The prototype gives Teachers no catalogue screen. Should they see courses they teach, scoped by cohort? (Recommended, but cohorts are not in this scope, so initially scope by course.)
 - **D4. Content source.** Minimal authoring UI plus API (recommended), or API and import CLI only?
@@ -182,3 +190,15 @@ No estimates: they need discovery, especially the Nexus compile flow and local e
 - **Per-request permission resolution** reads the graph on every call. Mitigation: short cache invalidated by binding changes, and a load check before M5.
 - **An empty product on first open.** With no mock data the first run shows empty states. That is intended, but demos need a script that uses the real APIs to create a tenant and a course.
 - **Learner privacy.** Learners may be children. Nothing in this slice shares data with mentors or the public, and none should be added without the consent design in architecture.md section 4.3.
+
+## 10. Status of decisions (27 December 2026)
+
+| # | Decision | State |
+| --- | --- | --- |
+| D1 | Audit store | **Decided:** PostgreSQL, intent before change |
+| D2 | Identity | Built on the recommended default: local passwords behind an interface. Not formally approved |
+| D3 | Teacher catalogue access | Built on the recommended default (scoped by course). Not formally approved |
+| D4 | Content source | Built on the recommended default (minimal authoring UI and API). Not formally approved |
+| D5 | Repository layout | Decided by the user: `backend/` and `ui/` as separate packages in `lms-poc` |
+| D6 | Tenancy tier | Built on the shared graph with application-level scoping. Not formally approved |
+| D7 | Self-enrolment | Built as self-enrolment by any learner. **Still open** |

@@ -79,7 +79,7 @@ Rules:
 - **Provisioning is an idempotent, resumable workflow.** Each stage records its result, so a retry after a failure resumes and never duplicates. The run is keyed by an idempotency key supplied by the caller.
 - **Region is a placement constraint,** not a label. It binds the tenant's stores and backups to a region, and changing it is a migration, not an edit. Slug is immutable (plan 08).
 - **Tiers (D2):** `shared` (one graph with application-level scoping, per plan 01 D6) or `silo` (dedicated graph runtime and stores, per the silo model). The tenant-scoped repository from plan 01 makes both possible, and the tier is recorded per tenant.
-- **Offboarding** produces a tenant export, holds data for the retention period, then deletes across graph, PostgreSQL, TimescaleDB, object storage, secrets and backups. Each store reports completion. Credentials already issued keep a verifiable minimal public record only if policy says so (plan 07, D5).
+- **Offboarding** produces a tenant export, holds data for the retention period, then deletes across graph, PostgreSQL (operational data), TimescaleDB, object storage, secrets and backups. **The tenant's audit chain is the exception:** it is retained, not cascaded, for the audit retention period or a legal hold, and the deletion itself is recorded on the platform chain using the opaque tenant ID. Only the directory mapping is removed. (Decided with the plan 01 audit slice, 27 December 2026.) Each store reports completion. Credentials already issued keep a verifiable minimal public record only if policy says so (plan 07, D5).
 
 ## 5. Backend
 
@@ -96,7 +96,7 @@ A `platformadmin` module, served on a **separate listener and route group** from
 | `POST /platform/support-grants`, `/{id}/approve`, `/{id}/revoke` | `tenant:support:*` | Different approver, tenant notified |
 | `GET /platform/topology` | `topology:read` | Node *types*, counts and store ownership. Never records |
 | `GET /platform/jobs`, `/backups` | `ops:read` | Queue depth, failures, last restore test |
-| `GET /platform/audit` | `platform:audit:read` | Platform ledger |
+| `GET /platform/audit` | `platform:audit:read` | Platform ledger. In the first slice this is served by `GET /audit/events` (plan 10), which selects the platform chain for platform principals and the tenant chain for tenant principals |
 
 **Graph explorer is redesigned as a topology and schema viewer.** It shows the datamodel (node types, relationships, which store owns what) and per-tenant *counts*, from the generated Nexus datamodel and metrics. It has no query box and no record browser. The prototype's sample learner query is dropped. Any future record-level inspection goes through a support grant.
 

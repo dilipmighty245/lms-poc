@@ -34,7 +34,8 @@ Role map: Institution Admin has `analytics`, `audit`, `settings`. Teacher has `a
 | `analytics:export` | Export aggregates |
 | `audit:read:self` | See the audit of one's own actions |
 | `audit:read:scope` | Audit events for objects in one's scope (for example devices for a Lab Admin) |
-| `audit:read` | Full tenant audit |
+| `audit:read` | Full tenant audit. Tenant chain only, never the platform chain |
+| `platform:audit:read` | Platform chain (plan 09). Held by platform principals only. Platform principals have no tenant audit |
 | `audit:export` | Export audit |
 | `settings:read`, `settings:edit` | Institution settings |
 | `security:read` | Security state for a tenant (institution view) |
@@ -76,8 +77,8 @@ Graph (under Institution)
 Rules:
 
 - **Event schema is fixed and versioned.** Names follow the prototype's `object.action` pattern. Events carry **identifiers, not personal data**: no names, no email addresses, no free text from learners, no evidence content. A name is resolved at read time from the current directory, so erasure of a user (plan 08) does not require editing the ledger.
-- **Tamper evidence:** each event stores the hash of its predecessor per tenant, and periodic signed checkpoints are written outside the application's reach (separate store or account). A verification job recomputes chains and raises a security event on mismatch.
-- **Every module emits events through one audit service** inside the same transaction as the state change (outbox pattern), so a change cannot succeed without its event. A CI check lists required events per state-changing endpoint.
+- **Tamper evidence (checkpoints deferred in the plan 01 slice):** each event stores the hash of its predecessor per tenant, and periodic signed checkpoints are written outside the application's reach (separate store or account). A verification job recomputes chains and raises a security event on mismatch.
+- **Every module emits events through one audit service** using **intent before change**: the intent event commits before the first write to the graph and an outcome event, linked by operation ID, follows. A graph write and a PostgreSQL write cannot share a transaction, so a change cannot happen without its intent, and a crash leaves an unresolved intent that is flagged, never a silent gap. This replaces the earlier "same transaction" wording. If the intent cannot be committed the request fails with 503. A CI check lists required events per state-changing endpoint.
 - **Retention:** audit is kept for a platform-set minimum and a tenant-set maximum, and expiry is by partition drop, not row delete. Legal holds suspend expiry.
 - **Analytics** are computed from records into rollups with a sample size `n`, on a schedule and on demand for small scopes. Every figure carries `computed_at` and its definition.
 - **Privacy thresholds:** a metric over fewer than *k* learners (default 10, set by platform) is suppressed or merged up a level, and differences between overlapping scopes are checked so small cells cannot be recovered by subtraction. Exports obey the same rule.
@@ -115,7 +116,7 @@ Settings are consumed by other modules through one server-side check (for exampl
 
 - **Immutability:** the application database role cannot update or delete ledger rows. A test attempts both.
 - **Chain tests:** tampering with an event or removing one is detected by verification and by a checkpoint comparison.
-- **Atomicity:** forcing a failure after the state change and before the event rolls both back.
+- **Crash boundaries:** a failure before the intent refuses the change with 503 and nothing changes. A failure after the intent or after the change leaves an unresolved intent that is flagged. A multi-write operation records a `partial` outcome. Concurrent first appends to a new chain keep a contiguous, verifiable sequence.
 - **Coverage check in CI:** every state-changing route declares its audit event, and the route-permission test from plan 01 is extended to check it.
 - **No-PII test:** event payloads are checked against a schema allow-list. Names, emails and free text are rejected.
 - **Scope tests:** Lab Admin sees device events only, Examiner sees assigned engagements only, other tenants never.
@@ -127,7 +128,7 @@ Settings are consumed by other modules through one server-side check (for exampl
 
 | # | Deliverable | Exit gate |
 | --- | --- | --- |
-| G1 | Audit service, schema, hash chaining, checkpoints, read scopes | Immutability, chain and atomicity tests pass |
+| G1 | Audit service, schema, hash chaining, read scopes. Foundation slice delivered under plan 01 (`features/plan1-audit-openapi`); checkpoints remain here | Immutability, chain and crash-boundary tests pass |
 | G2 | Event coverage across existing modules, CI check | Every state-changing route emits its event |
 | G3 | Settings service with versions, floors and server-side enforcement | Settings tests pass |
 | G4 | Analytics rollups with thresholds and exports | Threshold and differencing tests pass |
@@ -136,7 +137,7 @@ Settings are consumed by other modules through one server-side check (for exampl
 
 ## 10. Decisions needed
 
-1. **Audit store.** PostgreSQL ledger with an append-only role (recommended, from plan 01 D1), or a dedicated log store?
+1. **Audit store.** **Decided:** PostgreSQL ledger with an append-only runtime role (plan 01 D1).
 2. **Checkpoint custody.** Where signed checkpoints live so the application cannot rewrite them.
 3. **Privacy floors.** Which settings the platform fixes for every tenant (AI off by default for children, public fields minimum, threshold *k*)? Needs legal and product review. The plan makes no compliance claim.
 4. **Retention periods** for audit and analytics rollups, and legal-hold handling.

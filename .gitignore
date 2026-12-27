@@ -16,3 +16,4 @@ test-results/
 .npmrc.local
 .run/
 .dev-session.log
+package-lock.json

@@ -37,7 +37,11 @@ export function Loading() {
 }
 
 export function Forbidden() {
-  return <Empty title="You don't have access to this page" icon={<Lock size={22} />}>Ask an administrator if you think this is a mistake.</Empty>
+  return (
+    <Empty title="You don't have access to this page" icon={<Lock size={22} />}>
+      Your role doesn't include this page. <Link className="text-brand underline" to="/">Go to your start page</Link>, or ask an administrator if you think this is a mistake.
+    </Empty>
+  )
 }
 
 export function NotFound() {

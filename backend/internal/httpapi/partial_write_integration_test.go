@@ -90,6 +90,32 @@ func TestLaterGraphWriteFailuresAreAuditedPartial(t *testing.T) {
 		t.Fatalf("complete status=%d", code)
 	}
 	assertPartial("progress.complete")
+	tenant, err := e.g.Tenant(e.ctx, e.tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenant.GetEnrolment(e.ctx, enrol.ID); err != nil {
+		t.Fatalf("partial completion lost enrolment: %v", err)
+	}
+	completions, err := tenant.Completions(e.ctx, enrol.ID)
+	if err != nil || len(completions) != 1 || completions[lessonID] == 0 {
+		t.Fatal("partial completion lost recorded progress")
+	}
+	var retry struct {
+		Progress         int
+		CompletedLessons int
+		TotalLessons     int
+	}
+	if code := e.call(e.token, http.MethodPut, "/api/enrolments/"+enrol.ID+"/lessons/"+lessonID+"/completion", nil, &retry); code != http.StatusOK {
+		t.Fatalf("completion retry status=%d", code)
+	}
+	if retry.Progress != 100 || retry.CompletedLessons != 1 || retry.TotalLessons != 1 {
+		t.Fatalf("retry progress=%+v", retry)
+	}
+	after, err := tenant.Completions(e.ctx, enrol.ID)
+	if err != nil || len(after) != 1 || after[lessonID] != completions[lessonID] {
+		t.Fatal("completion retry changed original progress")
+	}
 }
 
 func TestScopedCourseEditDenialHasOutcomeOnlyAudit(t *testing.T) {

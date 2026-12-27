@@ -119,7 +119,7 @@ The prototype is a UX and scope statement. Its role map is a navigation list onl
 - MFA for administrators is not implemented.
 - Default administrator password change: closed for newly seeded admins; the API gate, self-service password rotation, other-session revocation and UI flow are implemented. Existing admins are not retroactively flagged.
 - Published content hash: closed for newly published versions; course detail and pinned enrolment outline return the stored SHA-256. Older published versions remain unchanged without a hash.
-- Generated Nexus Update helpers can delete the object after an unexpected update error. User, platform admin, session, role, course and version updates now use safe merge patches; the enrolment activity update still uses a generated helper.
+- Generated Nexus Update helpers can delete the object after an unexpected update error. This application-call gap is closed: the final enrolment activity call now uses a typed merge patch, a resource-version precondition and a cache wait. No generated `Update(...)` calls remain in `backend/internal/graph`.
 - TypeScript build-state hygiene: closed in `6d1870a`; `ui/tsconfig.tsbuildinfo` is untracked and ignored. Two consecutive `make typecheck-ui` runs after the commit passed and left the working tree clean.
 
 ### Plan 01 hardening: next work
@@ -137,6 +137,8 @@ Finish this hardening sequence before expanding into another module. Implement o
    - Route flagged users to a Change password screen with labelled fields and no other navigation, then to the platform page after success. Use the generated typed request transport.
    - **Acceptance passed:** real-stack tests with race detection cover seed-only flagging, the API gate, successful rotation, other-session revocation, old-password rejection, current-session preservation, unrelated-subject isolation, wrong-password lockout, rate limits and audit events without password material. The single Playwright run passed all seven tests, including the graph-created flagged-admin flow.
    - **Shared-stack test hygiene:** the session-sweep test selects only its own fixture subjects/tenant; browser setup creates and deletes throwaway graph admins and their sessions. `LMS_RUN_DIR` isolates test-stack logs/PID files; default ports and run files are preserved.
+
+4. **Enrolment activity patch — complete.** The completion path patches only `lastActivity` and preserves the existing partial-write audit behavior if recording a completion succeeds before the activity update fails. Real-cluster regression tests passed for cancelled patches, server-side stale-version conflicts, preservation of enrolment fields/completions/unrelated metadata, immediate reads and idempotent completion retries. HTTP regression coverage confirms a partial completion retains the enrolment and progress, and retry returns the derived completed progress without changing the original completion timestamp. No datamodel or API contract changes are needed. Build, scoped vet (with and without integration tags), DB-free unit tests, the full integration suite with race detection, `make check` and the single Playwright run (7/7) passed. Audit restore matched 2,281 rows and verified all 80 chains; its seven unresolved intents older than five minutes match the deliberately interrupted operation types in the existing crash tests and were left in audit history. Shared-cluster counts returned to 2 institutions / 2 platform admins / 47 sessions; the isolated test stack was stopped.
 
 **Validation and shared-stack boundaries**
 

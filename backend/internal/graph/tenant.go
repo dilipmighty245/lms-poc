@@ -599,13 +599,36 @@ func (t *Tenant) Complete(ctx context.Context, enrolmentID, lessonID string, at 
 			return &PartialWriteError{Err: err}
 		}
 	}
-	en.Spec.LastActivity = at
-	if err := en.Update(ctx); err != nil {
+	if err := t.patchEnrolmentActivity(ctx, en, at); err != nil {
 		if created {
-			return &PartialWriteError{Err: mapErr(err)}
+			return &PartialWriteError{Err: err}
 		}
-		return mapErr(err)
+		return err
 	}
+	return nil
+}
+
+// patchEnrolmentActivity leaves the enrolment and its completion children intact
+// on failure. The version precondition rejects stale writes without deleting or
+// replacing the object; only the activity timestamp is changed.
+func (t *Tenant) patchEnrolmentActivity(ctx context.Context, en *nx.DirectoryEnrolment, at int64) error {
+	patch, err := json.Marshal(map[string]any{
+		"metadata": map[string]string{"resourceVersion": en.GetResourceVersion()},
+		"spec":     map[string]int64{"lastActivity": at},
+	})
+	if err != nil {
+		return err
+	}
+	updateCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	updated, err := t.roles.DirectoryLmsV1().Enrolments().Patch(updateCtx, en.GetName(), types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return classifyUpdatePatchError(err)
+	}
+	waitForCachedUpdate(updateCtx, func() bool {
+		cached, err := t.inst.GetEnrolments(updateCtx, en.Spec.EnrolmentID)
+		return err == nil && cached.GetResourceVersion() == updated.ResourceVersion
+	})
 	return nil
 }
 

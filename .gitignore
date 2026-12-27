@@ -19,3 +19,4 @@ test-results/
 package-lock.json
 .worktrees/
 features/
+ui/tsconfig.tsbuildinfo

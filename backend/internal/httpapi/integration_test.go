@@ -86,6 +86,20 @@ func TestRBACAndTenantIsolation(t *testing.T) {
 		t.Skipf("platform already bootstrapped in this graph (status %d); run on a clean cluster", code)
 	}
 
+	// Default admin: seeded from config, idempotent, never overwritten.
+	dh, _ := authn.HashPassword("default-admin-password-1")
+	if ok, err := g.EnsureDefaultAdmin(ctx, "default-"+sfx+"@t.example", "Default Admin", dh); err != nil || !ok {
+		t.Fatalf("ensure default admin: created=%v err=%v", ok, err)
+	}
+	dh2, _ := authn.HashPassword("a-different-password-2")
+	if ok, err := g.EnsureDefaultAdmin(ctx, "default-"+sfx+"@t.example", "Default Admin", dh2); err != nil || ok {
+		t.Fatalf("second ensure must be a no-op: created=%v err=%v", ok, err)
+	}
+	defTok := e.login("default-"+sfx+"@t.example", "default-admin-password-1")
+	if c := e.call(defTok, "GET", "/api/platform/tenants", nil, nil); c != 200 {
+		t.Errorf("default admin must hold platform permissions: %d", c)
+	}
+
 	mk := func(slug string) (adminTok string) {
 		em := "admin-" + slug + "-" + sfx + "@t.example"
 		if c := e.call(plat, "POST", "/api/platform/tenants", map[string]string{"name": slug, "slug": slug + sfx, "country": "GB",

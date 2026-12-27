@@ -2,7 +2,9 @@ package main
 
 type m = map[string]any
 
-func text(title, body string, min int) m { return m{"title": title, "kind": "text", "body": body, "minutes": min} }
+func text(title, body string, min int) m {
+	return m{"title": title, "kind": "text", "body": body, "minutes": min}
+}
 
 var courses = []m{
 	{

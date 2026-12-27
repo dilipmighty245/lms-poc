@@ -74,6 +74,7 @@ wait_for() { # url name pid
 wait_for "http://$API_ADDR/healthz" api "$API_PID"
 wait_for "http://localhost:$UI_PORT/" ui "$UI_PID"
 
+ADMIN_EMAIL="$(grep '^LMS_DEFAULT_ADMIN_EMAIL=' "$BACK/.env" | cut -d= -f2-)"
 K8S_SERVER="$(kubectl --kubeconfig "$KUBECONFIG_PATH" config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
 cat <<BANNER
 
@@ -86,6 +87,7 @@ cat <<BANNER
   │    courses          GET  http://$API_ADDR/api/courses
   │  Nexus graph (k8s)  $K8S_SERVER   (kubeconfig: backend/.kubeconfig)
   │  Logs               .run/api.log   .run/ui.log
+  │  Default admin      ${ADMIN_EMAIL:-not configured}   (platform admin; password: LMS_DEFAULT_ADMIN_PASSWORD in backend/.env)
   │
   │  First run? In another shell:  make demo   (tenant, users, courses via the API)
   │  Browser tests:                make e2e

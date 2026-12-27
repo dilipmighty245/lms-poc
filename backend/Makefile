@@ -19,10 +19,11 @@ build:
 test:
 	go test ./internal/...
 
-# Secrets live in .env (gitignored): LMS_SIGNING_KEY, LMS_BOOTSTRAP_TOKEN, KUBECONFIG.
+# Secrets live in .env (gitignored): LMS_SIGNING_KEY, LMS_BOOTSTRAP_TOKEN, KUBECONFIG,
+# LMS_DEFAULT_ADMIN_* (the default platform admin, seeded at API startup).
 .env:
-	printf 'LMS_SIGNING_KEY=%s\nLMS_BOOTSTRAP_TOKEN=%s\nLMS_COOKIE_SECURE=false\nKUBECONFIG=%s/.kubeconfig\n' \
-		"$$(go run ./cmd/api keygen)" "$$(openssl rand -hex 16)" "$$(pwd)" > .env && chmod 600 .env
+	printf 'LMS_SIGNING_KEY=%s\nLMS_BOOTSTRAP_TOKEN=%s\nLMS_COOKIE_SECURE=false\nKUBECONFIG=%s/.kubeconfig\nLMS_DEFAULT_ADMIN_EMAIL=admin@saurient.com\nLMS_DEFAULT_ADMIN_NAME="Santosh Samudrala"\nLMS_DEFAULT_ADMIN_PASSWORD=%s\n' \
+		"$$(go run ./cmd/api keygen)" "$$(openssl rand -hex 16)" "$$(pwd)" "$$(openssl rand -hex 12)" > .env && chmod 600 .env
 
 run: build .env
 	set -a; . ./.env; set +a; ./bin/api

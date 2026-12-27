@@ -352,3 +352,32 @@ func (g *Graph) DeleteInstitution(ctx context.Context, id string) error {
 	}
 	return mapErr(d.DeleteInstitutions(ctx, id))
 }
+
+// DefaultAdminID is the fixed name of the configured default platform admin.
+const DefaultAdminID = "default-admin"
+
+// EnsureDefaultAdmin creates the configured default platform admin if it does not
+// exist. It never overwrites an existing account, so a changed password or a
+// changed environment value does not reset a live admin. Returns true if created.
+func (g *Graph) EnsureDefaultAdmin(ctx context.Context, email, displayName, pwHash string) (bool, error) {
+	if _, err := g.GetPlatformAdmin(ctx, DefaultAdminID); err == nil {
+		return false, nil
+	} else if err != ErrNotFound {
+		return false, err
+	}
+	err := g.CreatePlatformAdmin(ctx, PlatformAdmin{ID: DefaultAdminID, Email: email, DisplayName: displayName, Status: "active", PwHash: pwHash})
+	if err == ErrExists {
+		return false, nil // another instance created it first
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := g.PutEmail(ctx, email, EmailEntry{TenantID: PlatformTenant, UserID: DefaultAdminID}); err != nil {
+		_ = g.DeletePlatformAdmin(ctx, DefaultAdminID) // created above, so undoing is safe
+		if err == ErrExists {
+			return false, fmt.Errorf("default admin email %s is already registered to another account", email)
+		}
+		return false, err
+	}
+	return true, nil
+}

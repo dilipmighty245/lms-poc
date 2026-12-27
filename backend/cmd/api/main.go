@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -42,6 +43,10 @@ func run() error {
 	}
 	defer g.Close()
 
+	if err := ensureDefaultAdmin(ctx, g); err != nil {
+		return err
+	}
+
 	h := httpapi.New(g, signer, httpapi.Config{
 		BootstrapToken: os.Getenv("LMS_BOOTSTRAP_TOKEN"),
 		CookieSecure:   os.Getenv("LMS_COOKIE_SECURE") != "false",
@@ -62,6 +67,35 @@ func run() error {
 	slog.Info("listening", "addr", addr)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	return nil
+}
+
+// ensureDefaultAdmin seeds the default platform admin from the environment. The
+// password comes only from LMS_DEFAULT_ADMIN_PASSWORD; there is no built-in one.
+func ensureDefaultAdmin(ctx context.Context, g *graph.Graph) error {
+	email := strings.ToLower(strings.TrimSpace(os.Getenv("LMS_DEFAULT_ADMIN_EMAIL")))
+	if email == "" {
+		return nil
+	}
+	name := strings.TrimSpace(os.Getenv("LMS_DEFAULT_ADMIN_NAME"))
+	pw := os.Getenv("LMS_DEFAULT_ADMIN_PASSWORD")
+	if name == "" {
+		return errors.New("LMS_DEFAULT_ADMIN_NAME is required when LMS_DEFAULT_ADMIN_EMAIL is set")
+	}
+	if err := authn.CheckPolicy(pw); err != nil {
+		return fmt.Errorf("LMS_DEFAULT_ADMIN_PASSWORD: %w", err)
+	}
+	hash, err := authn.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	created, err := g.EnsureDefaultAdmin(ctx, email, name, hash)
+	if err != nil {
+		return fmt.Errorf("default admin: %w", err)
+	}
+	if created {
+		slog.Info("default platform admin created", "email", email)
 	}
 	return nil
 }

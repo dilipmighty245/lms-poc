@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, ApiError, refreshSession, setToken, type Me } from './api'
+import { ApiError, refreshSession, request, setToken, type Me } from './api'
 
 type AuthState = {
   me: Me | null
@@ -17,7 +17,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const qc = useQueryClient()
 
-  const loadMe = useCallback(async () => setMe(await api<Me>('/api/me')), [])
+  const loadMe = useCallback(async () => setMe(await request('getMe')), [])
 
   useEffect(() => {
     ;(async () => {
@@ -31,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string) => {
     try {
-      const s = await api<{ accessToken: string }>('/api/auth/login', { method: 'POST', body: { email, password } })
+      const s = await request('login', { body: { Email: email, Password: password } })
       setToken(s.accessToken)
     } catch (e) {
       throw e instanceof ApiError ? e : new Error('Could not reach the server')
@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
+    await request('logout').catch(() => undefined)
     setToken(null)
     setMe(null)
     qc.clear()

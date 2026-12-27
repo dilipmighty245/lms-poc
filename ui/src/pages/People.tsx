@@ -1,18 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api'
+import { request } from '../api'
 import { ErrorBox, Loading, PageHeader } from '../components/ui'
-
-type U = { id: string; email: string; displayName: string; status: string; roles: { id: string; role: string }[] }
-type R = { name: string; permissions: string[] }
 
 export default function People() {
   const qc = useQueryClient()
-  const users = useQuery({ queryKey: ['users'], queryFn: () => api<U[]>('/api/users') })
-  const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<R[]>('/api/roles') })
+  const users = useQuery({ queryKey: ['users'], queryFn: () => request('listUsers') })
+  const roles = useQuery({ queryKey: ['roles'], queryFn: () => request('listRoles') })
   const [f, setF] = useState({ email: '', displayName: '', password: '', role: 'student' })
   const create = useMutation({
-    mutationFn: () => api('/api/users', { method: 'POST', body: { email: f.email, displayName: f.displayName, password: f.password, role: { role: f.role } } }),
+    mutationFn: () => request('createUser', { body: { Email: f.email, DisplayName: f.displayName, Password: f.password, Role: { role: f.role } } }),
     onSuccess: () => { setF({ email: '', displayName: '', password: '', role: 'student' }); qc.invalidateQueries({ queryKey: ['users'] }) },
   })
   const submit = (e: FormEvent) => { e.preventDefault(); create.mutate() }

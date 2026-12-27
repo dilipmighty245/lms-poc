@@ -3,22 +3,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import { CheckCircle2, Circle, ExternalLink } from 'lucide-react'
-import { api, type Enrolment, type Lesson, type ModuleRow } from '../api'
+import { request } from '../api'
 import { ErrorBox, Loading, ProgressBar } from '../components/ui'
-
-type Outline = { enrolment: Enrolment; modules: ModuleRow[] }
 
 export default function LessonPlayer() {
   const { eid, lid } = useParams()
   const nav = useNavigate()
   const qc = useQueryClient()
-  const outline = useQuery({ queryKey: ['outline', eid], queryFn: () => api<Outline>(`/api/enrolments/${eid}/outline`) })
+  const outline = useQuery({ queryKey: ['outline', eid], queryFn: () => request('getEnrolmentOutline', { path: { id: eid! } }) })
   const lesson = useQuery({
     queryKey: ['lesson', eid, lid], enabled: !!lid,
-    queryFn: () => api<Lesson>(`/api/enrolments/${eid}/lessons/${lid}`),
+    queryFn: () => request('getLesson', { path: { id: eid!, lesson: lid! } }),
   })
   const complete = useMutation({
-    mutationFn: () => api(`/api/enrolments/${eid}/lessons/${lid}/completion`, { method: 'PUT' }),
+    mutationFn: () => request('completeLesson', { path: { id: eid!, lesson: lid! } }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['outline', eid] })
       await qc.invalidateQueries({ queryKey: ['lesson', eid, lid] })

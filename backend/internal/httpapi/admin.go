@@ -21,8 +21,12 @@ type tenantResp struct {
 }
 
 func (s *Server) listTenants(c *Call) {
+	if !c.BeginAudit("tenant", "") {
+		return
+	}
 	list, err := s.g.ListInstitutions(c.R.Context())
 	if err != nil {
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
@@ -30,6 +34,7 @@ func (s *Server) listTenants(c *Call) {
 	for _, i := range list {
 		out = append(out, tenantResp{i.ID, i.Name, i.Slug, i.Country, i.Status})
 	}
+	c.Succeeded()
 	c.JSON(http.StatusOK, out)
 }
 
@@ -65,29 +70,47 @@ func (s *Server) provisionTenant(c *Call) {
 			return
 		}
 	}
+	id, uid := graph.NewID("t"), graph.NewID("u")
+	if !c.BeginAudit("tenant", id) {
+		return
+	}
 	hash, err := authn.HashPassword(in.AdminPassword)
 	if err != nil {
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
-	id, uid := graph.NewID("t"), graph.NewID("u")
 	if err := s.g.PutEmail(ctx, email, graph.EmailEntry{TenantID: id, UserID: uid}); err != nil {
 		if err == graph.ErrExists {
+			c.Failed("conflict")
 			c.Fail(http.StatusConflict, "email already registered")
 			return
 		}
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
+	tenantCreated := false
 	rollback := func(err error) {
-		_ = s.g.DeleteInstitution(ctx, id)
-		_ = s.g.DeleteEmail(ctx, email)
+		if tenantCreated {
+			if cleanupErr := s.g.DeleteInstitution(ctx, id); cleanupErr != nil {
+				c.Unknown()
+				c.Internal(err)
+				return
+			}
+		}
+		if cleanupErr := s.g.DeleteEmail(ctx, email); cleanupErr != nil {
+			c.Partial()
+		} else {
+			c.Failed("internal_error")
+		}
 		c.Internal(err)
 	}
 	if err := s.g.CreateInstitution(ctx, graph.Institution{ID: id, Name: in.Name, Slug: in.Slug, Country: in.Country, Status: "active"}); err != nil {
 		rollback(err)
 		return
 	}
+	tenantCreated = true
 	t, err := s.g.Tenant(ctx, id)
 	if err != nil {
 		rollback(err)
@@ -107,7 +130,8 @@ func (s *Server) provisionTenant(c *Call) {
 		rollback(err)
 		return
 	}
-	c.Audit("tenant.provision", id)
+	c.SetAuditObject("tenant", id)
+	c.Succeeded()
 	c.JSON(http.StatusCreated, tenantResp{id, in.Name, in.Slug, in.Country, "active"})
 }
 
@@ -127,17 +151,23 @@ type bindingResp struct {
 
 func (s *Server) listUsers(c *Call) {
 	if !c.requireTenant() || !c.Allow(authz.UserManage, authz.Resource{}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "forbidden")
+		return
+	}
+	if !c.BeginAudit("user", "") {
 		return
 	}
 	ctx := c.R.Context()
 	users, err := c.T.ListUsers(ctx)
 	if err != nil {
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
 	binds, err := c.T.Bindings(ctx, "")
 	if err != nil {
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
@@ -153,6 +183,7 @@ func (s *Server) listUsers(c *Call) {
 		}
 		out = append(out, userResp{u.ID, u.Email, u.DisplayName, u.Status, r})
 	}
+	c.Succeeded()
 	c.JSON(http.StatusOK, out)
 }
 
@@ -211,6 +242,7 @@ func (s *Server) checkAssignable(c *Call, rq *roleReq) (*graph.Role, bool) {
 	}
 	if !c.Allow(authz.RoleAssign, authz.Resource{Scopes: map[string]string{rq.ScopeKind: rq.ScopeID}}) ||
 		!authz.Holds(c.P, role.Permissions, rq.ScopeKind, rq.ScopeID) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "cannot assign a role with permissions you do not hold")
 		return nil, false
 	}
@@ -238,6 +270,7 @@ func (s *Server) createUser(c *Call) {
 		return
 	}
 	if !c.Allow(authz.UserManage, authz.Resource{}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "forbidden")
 		return
 	}
@@ -246,30 +279,45 @@ func (s *Server) createUser(c *Call) {
 	}
 	hash, err := authn.HashPassword(in.Password)
 	if err != nil {
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
 	ctx := c.R.Context()
 	uid := graph.NewID("u")
+	if !c.BeginAudit("user", uid) {
+		return
+	}
 	if err := s.g.PutEmail(ctx, email, graph.EmailEntry{TenantID: c.T.ID, UserID: uid}); err != nil {
 		if err == graph.ErrExists {
+			c.Failed("conflict")
 			c.Fail(http.StatusConflict, "email already registered")
 			return
 		}
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
 	bid := graph.NewID("b")
-	fail := func(err error) { _ = s.g.DeleteEmail(ctx, email); c.Internal(err) }
+	fail := func(err error) {
+		if cleanupErr := s.g.DeleteEmail(ctx, email); cleanupErr != nil {
+			c.Partial()
+		} else {
+			c.Failed("internal_error")
+		}
+		c.Internal(err)
+	}
 	if err := c.T.CreateUser(ctx, graph.User{ID: uid, Email: email, DisplayName: strings.TrimSpace(in.DisplayName), Status: "active", PwHash: hash}); err != nil {
 		fail(err)
 		return
 	}
 	if err := c.T.AddBinding(ctx, graph.Binding{ID: bid, UserID: uid, Role: in.Role.Role, ScopeKind: in.Role.ScopeKind, ScopeID: in.Role.ScopeID}); err != nil {
-		fail(err)
+		c.Partial()
+		c.Internal(err)
 		return
 	}
-	c.Audit("user.create", uid)
+	c.SetAuditObject("user", uid)
+	c.Succeeded()
 	c.JSON(http.StatusCreated, userResp{uid, email, strings.TrimSpace(in.DisplayName), "active",
 		[]bindingResp{{bid, in.Role.Role, in.Role.ScopeKind, in.Role.ScopeID}}})
 }
@@ -292,17 +340,24 @@ func (s *Server) assignRole(c *Call) {
 		return
 	}
 	bid := graph.NewID("b")
+	if !c.BeginAudit("role_binding", bid) {
+		return
+	}
 	if err := c.T.AddBinding(ctx, graph.Binding{ID: bid, UserID: uid, Role: in.Role, ScopeKind: in.ScopeKind, ScopeID: in.ScopeID}); err != nil {
+		reportWriteError(c, err)
 		c.Internal(err)
 		return
 	}
-	c.Audit("role.assign", uid+":"+in.Role)
+	c.SetAuditRole(uid, in.Role, in.ScopeKind, in.ScopeID)
+	c.SetAuditObject("role_binding", bid)
+	c.Succeeded()
 	c.JSON(http.StatusCreated, bindingResp{bid, in.Role, in.ScopeKind, in.ScopeID})
 }
 
 // removeRole enforces that a tenant never loses its last institution admin.
 func (s *Server) removeRole(c *Call) {
 	if !c.requireTenant() || !c.Allow(authz.RoleAssign, authz.Resource{}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "forbidden")
 		return
 	}
@@ -318,6 +373,7 @@ func (s *Server) removeRole(c *Call) {
 		return
 	}
 	if !authz.Holds(c.P, role.Permissions, b.ScopeKind, b.ScopeID) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "cannot remove a role with permissions you do not hold")
 		return
 	}
@@ -340,11 +396,17 @@ func (s *Server) removeRole(c *Call) {
 			return
 		}
 	}
+	if !c.BeginAudit("role_binding", b.ID) {
+		return
+	}
 	if err := c.T.DeleteBinding(ctx, b.ID); err != nil {
+		reportWriteError(c, err)
 		c.Internal(err)
 		return
 	}
-	c.Audit("role.remove", b.UserID+":"+b.Role)
+	c.SetAuditRole(b.UserID, b.Role, b.ScopeKind, b.ScopeID)
+	c.SetAuditObject("role_binding", b.ID)
+	c.Succeeded()
 	c.W.WriteHeader(http.StatusNoContent)
 }
 
@@ -353,6 +415,7 @@ func (s *Server) removeRole(c *Call) {
 // short name, so a mistyped id cannot destroy the wrong tenant.
 func (s *Server) deleteTenant(c *Call) {
 	if !c.P.Platform || !c.Allow(authz.TenantDelete, authz.Resource{}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "forbidden")
 		return
 	}
@@ -379,15 +442,32 @@ func (s *Server) deleteTenant(c *Call) {
 		return
 	}
 	// The graph delete cascades to users, roles, bindings, courses and enrolments.
+	if !c.BeginAudit("tenant", id) {
+		return
+	}
 	if err := s.g.DeleteInstitution(ctx, id); err != nil {
+		reportWriteError(c, err)
 		c.Internal(err)
 		return
 	}
 	// Free the emails so they can be registered again. Existing sessions are
 	// rejected from now on because authentication requires the tenant to exist.
+	// This must not depend on session cleanup succeeding.
 	for _, u := range users {
-		_ = s.g.DeleteEmail(ctx, u.Email)
+		if err := s.g.DeleteEmail(ctx, u.Email); err != nil {
+			c.Partial()
+			c.Internal(err)
+			return
+		}
 	}
-	c.Audit("tenant.delete", id)
+	// Then remove the tenant's login sessions. If this fails the tenant and its emails are
+	// already gone, so report a partial outcome; the periodic sweep removes what is left.
+	if _, err := s.g.DeleteSessionsByTenant(ctx, id); err != nil {
+		c.Partial()
+		c.Internal(err)
+		return
+	}
+	c.SetAuditObject("tenant", id)
+	c.Succeeded()
 	c.W.WriteHeader(http.StatusNoContent)
 }

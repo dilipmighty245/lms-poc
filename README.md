@@ -17,13 +17,15 @@ Prerequisites: Go 1.27+, Node 20+, Docker (running), `kind`, `kubectl`, and the 
 make dev        # from the repo root: graph + API + UI together, prints all endpoints
 ```
 
-`make dev` starts the Nexus kind cluster and CRDs, builds and starts the API (`127.0.0.1:8090`) and the UI (`localhost:5180`), waits until both are healthy, prints the endpoints, and follows both logs. Ctrl-C stops only what it started.
+`make dev` starts the Nexus kind cluster and CRDs, starts the audit PostgreSQL container (`lms-postgres`), builds and starts the API (`127.0.0.1:8090`) and the UI (`localhost:5180`), waits until both are healthy, prints the endpoints, and follows both logs. Ctrl-C stops only what it started.
 
 On first run, in another shell:
 
 ```sh
 make demo       # provisions a tenant, users and courses through the real HTTP API
 ```
+
+The audit ledger lives in PostgreSQL (`postgres:18.7`, container `lms-postgres`, `127.0.0.1:54329`, named volume `lms-postgres-data`). `make stop` and Ctrl-C leave the container and its data alone. To start over: `docker rm -f lms-postgres && docker volume rm lms-postgres-data`.
 
 If `backend/build/` is missing, `make dev` generates it. To regenerate after changing the datamodel: `make -C backend datamodel-build`.
 
@@ -37,7 +39,7 @@ If `backend/build/` is missing, `make dev` generates it. To regenerate after cha
 | `make e2e` | Playwright learner and admin journeys against the running stack. |
 | `make test` | Backend unit tests (RBAC matrix, route-policy coverage). |
 
-Backend-only targets live in [backend/Makefile](backend/Makefile): `datamodel-build`, `cluster`, `crds`, `build`, `run`, `test`, `demo`.
+Backend-only targets live in [backend/Makefile](backend/Makefile): `datamodel-build`, `cluster`, `crds`, `build`, `run`, `test`, `test-integration`, `demo`, `audit-migrate`, `audit-verify` and `rbac-migrate`. On an existing install, run `make -C backend rbac-migrate` once to add `audit:read` to each tenant's `institution_admin` role; it leaves roles already current unchanged. The root `generate-api` regenerates the UI client; `check-api` checks generated output, `typecheck-ui` runs `npx tsc -b`, `check` runs both, and `check-dev-postgres` checks real ledger persistence across a local dev database restart; it restarts the database container and is dev-only. `check-audit-restore` validates an audit-schema backup and restore.
 
 ## Accounts
 
@@ -63,10 +65,43 @@ A platform admin cannot see an institution's people or learner data (by design).
 | `LMS_COOKIE_SECURE` | `false` only for local HTTP development. |
 | `LMS_ADDR` | API listen address (default `127.0.0.1:8090`). |
 | `KUBECONFIG` | Cluster that hosts the Nexus graph. |
+| `LMS_AUDIT_DSN` | Audit database, runtime role `lms_runtime` (insert and select only). Required; the API refuses to start without a reachable database. |
+| `LMS_AUDIT_MIGRATE_DSN` | Audit database, owner role `lms_owner`. Used only by the one-shot migrate command and by tests, never by the API. |
+| `LMS_AUDIT_OWNER_PASSWORD`, `LMS_AUDIT_RUNTIME_PASSWORD` | Role passwords, generated into `backend/.env` by `scripts/postgres.sh env`. |
+
+Audit events are written to PostgreSQL before protected changes. If the audit write fails, the request fails closed with HTTP 503; an intent without its later outcome is unresolved and can be queried with `unresolved=true`. `GET /api/audit/events` lists events and `GET /api/audit/verify` checks the caller's chain. Institution admins need `audit:read` and see their tenant chain; platform principals need `platform:audit:read` and see the platform chain. The application role can append and read the ledger, and verification detects chain changes. A database owner can still rewrite it; signed external checkpoints are not implemented.
+
+The API sweeps expired and orphaned login sessions at startup and hourly.
+
+## Audit operations
+
+For production upgrades, start PostgreSQL, run `make -C backend audit-migrate` with the owner DSN available to that one-shot command, run `make -C backend rbac-migrate` once, then deploy the API with only `LMS_AUDIT_DSN` set to the runtime role. The API must not receive `LMS_AUDIT_MIGRATE_DSN`, `LMS_AUDIT_OWNER_PASSWORD`, or `LMS_AUDIT_RUNTIME_PASSWORD`. On rollback, older API versions ignore the ledger; keep the ledger and its data.
+
+Back up only the audit schema in PostgreSQL custom format and restore it into an empty database. Set `CONTAINER`, `DB`, and `OWNER` to select the source; `make check-audit-restore` uses defaults `lms-postgres`, `lms_audit`, and `lms_owner` (and `LMS_PG_PORT`, default `54329`, for verification):
+
+```sh
+CONTAINER="${CONTAINER:-lms-postgres}" DB="${DB:-lms_audit}" OWNER="${OWNER:-lms_owner}"
+RESTORE_DB="${RESTORE_DB:-${DB}_restore_test}"
+docker exec "$CONTAINER" pg_dump -U "$OWNER" -d "$DB" -n audit -Fc > lms-audit.dump
+docker exec "$CONTAINER" createdb -U "$OWNER" "$RESTORE_DB"
+docker exec -i "$CONTAINER" pg_restore -U "$OWNER" -d "$RESTORE_DB" --no-owner < lms-audit.dump
+```
+
+Run `make -C backend audit-verify` to verify every stored chain, including deleted tenants' chains. Run `make check-audit-restore` to compare source and restored row counts and verify the scratch restore; it drops its scratch database on exit. Keep the dump for recovery, and drop any manually created restore database after checking it. Retention and growth controls are deferred.
+
+Deleting a tenant does not delete its audit chain. Since the API and startup scan only cover existing tenants, use this owner query to find intents without an outcome for the same chain and operation:
+
+```sql
+SELECT i.chain_id, i.operation_id FROM audit.events i
+WHERE i.phase = 'intent' AND NOT EXISTS (
+  SELECT 1 FROM audit.events o WHERE o.chain_id = i.chain_id
+    AND o.operation_id = i.operation_id AND o.phase = 'outcome'
+);
+```
 
 ## Testing
 
-- **Backend:** `make test` runs unit tests. The integration suite runs against a real graph when `KUBECONFIG` points at a cluster with the CRDs and a clean platform (it skips otherwise): `KUBECONFIG=... go test ./internal/httpapi -run TestRBAC` from `backend/`. It checks cross-tenant isolation, RBAC, privilege escalation, last-admin protection, duplicate emails, lockout and tenant deletion.
+- **Backend:** `make test` runs unit tests. `make test-integration` runs the integration suite against a real graph when `KUBECONFIG` points at a cluster with the CRDs and a clean platform. Root `make check-api` validates generated API output, `make typecheck-ui` runs TypeScript build checking, `make check` runs both, and `make check-dev-postgres` validates ledger persistence across container restart and migration.
 - **End to end:** `make e2e` (with `make dev` running). Fixtures are created through the public API, a fresh tenant per run, and removed in teardown. It signs in as the platform admin from `backend/.demo-password` or `E2E_PLATFORM_EMAIL` / `E2E_PLATFORM_PASSWORD`, so run `make demo` once first.
 
 ## Notes
@@ -76,4 +111,3 @@ A platform admin cannot see an institution's people or learner data (by design).
 - Until the framework tags (`nexus/v0.0.2`) are pushed, `backend/go.mod` resolves the framework from the sibling checkout via `replace`, so the backend only builds with that checkout next to this repo.
 - The generated Nexus CRDs have no schema; `backend/cmd/crdtool` adds a permissive one so Kubernetes accepts them.
 - Nexus `Add*` calls are idempotent and swallow "already exists", so uniqueness (emails, bootstrap) is enforced in the graph layer.
-- Audit events go to the structured log for now; a durable audit store is plan decision D1.

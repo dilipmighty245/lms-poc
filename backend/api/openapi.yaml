@@ -1,0 +1,433 @@
+openapi: 3.0.3
+info:
+  title: Learning Management API
+  version: 1.0.0
+  description: >-
+    Refresh tokens use the lms_refresh cookie with HttpOnly and SameSite=Strict.
+    Secure is enabled outside local HTTP development.
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [system]
+      x-permission: public
+      x-audit: none
+      responses:
+        '200': {description: Healthy, content: {application/json: {schema: {type: object, required: [status], properties: {status: {type: string}}}}}}
+  /api/auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      x-permission: public
+      x-audit: auth.attempt
+      description: Sets the HttpOnly lms_refresh cookie (SameSite=Strict; Secure unless local HTTP).
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginRequest'}}}}
+      responses:
+        '200': {description: Session, headers: {Set-Cookie: {schema: {type: string}}}, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/auth/refresh:
+    post:
+      operationId: refreshSession
+      tags: [auth]
+      x-permission: public
+      x-audit: auth.attempt
+      description: Rotates the HttpOnly lms_refresh cookie (SameSite=Strict; Secure unless local HTTP).
+      responses:
+        '200': {description: Session, headers: {Set-Cookie: {schema: {type: string}}}, content: {application/json: {schema: {$ref: '#/components/schemas/Session'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      x-permission: authenticated
+      x-audit: auth.logout
+      security: [{bearerAuth: []}]
+      description: Clears the HttpOnly lms_refresh cookie (SameSite=Strict; Secure unless local HTTP).
+      responses:
+        '204': {description: Session revoked}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/platform/bootstrap:
+    post:
+      operationId: bootstrapPlatform
+      tags: [platform]
+      x-permission: public
+      x-audit: auth.attempt
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BootstrapRequest'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/ID'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/me:
+    get:
+      operationId: getMe
+      tags: [identity]
+      x-permission: authenticated
+      x-audit: none
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Current identity, content: {application/json: {schema: {$ref: '#/components/schemas/Me'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/me/dashboard:
+    get:
+      operationId: getDashboard
+      tags: [identity]
+      x-permission: authenticated
+      x-audit: none
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Dashboard, content: {application/json: {schema: {$ref: '#/components/schemas/Dashboard'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/me/enrolments:
+    get:
+      operationId: getMyEnrolments
+      tags: [learning]
+      x-permission: enrolment:read
+      x-audit: none
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Enrolments, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Enrolment'}}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/platform/tenants:
+    get:
+      operationId: listTenants
+      tags: [platform]
+      x-permission: tenant:provision
+      x-audit: tenant.list
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Tenants, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Tenant'}}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: provisionTenant
+      tags: [platform]
+      x-permission: tenant:provision
+      x-audit: tenant.provision
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TenantRequest'}}}}
+      responses:
+        '201': {description: Created tenant, content: {application/json: {schema: {$ref: '#/components/schemas/Tenant'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/platform/tenants/{id}:
+    delete:
+      operationId: deleteTenant
+      tags: [platform]
+      x-permission: tenant:delete
+      x-audit: tenant.delete
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DeleteTenantRequest'}}}}
+      responses:
+        '204': {description: Deleted}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      x-permission: user:manage
+      x-audit: user.list
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Users, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/User'}}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createUser
+      tags: [users]
+      x-permission: user:manage
+      x-audit: user.create
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UserRequest'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/roles:
+    get:
+      operationId: listRoles
+      tags: [roles]
+      x-permission: role:assign
+      x-audit: none
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Roles, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Role'}}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/users/{id}/roles:
+    post:
+      operationId: assignRole
+      tags: [roles]
+      x-permission: role:assign
+      x-audit: role.assign
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RoleRequest'}}}}
+      responses:
+        '201': {description: Binding, content: {application/json: {schema: {$ref: '#/components/schemas/RoleBinding'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/users/{id}/roles/{binding}:
+    delete:
+      operationId: removeRole
+      tags: [roles]
+      x-permission: role:assign
+      x-audit: role.remove
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}, {name: binding, in: path, required: true, schema: {type: string}}]
+      responses:
+        '204': {description: Removed}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/courses:
+    get:
+      operationId: listCourses
+      tags: [courses]
+      x-permission: course:read
+      x-audit: none
+      security: [{bearerAuth: []}]
+      parameters: [{name: q, in: query, schema: {type: string}}, {name: category, in: query, schema: {type: string}}]
+      responses:
+        '200': {description: Course catalogue, content: {application/json: {schema: {$ref: '#/components/schemas/CourseList'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createCourse
+      tags: [courses]
+      x-permission: course:create
+      x-audit: course.create
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseRequest'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/VersionResult'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/courses/{id}:
+    get:
+      operationId: getCourse
+      tags: [courses]
+      x-permission: course:read
+      x-audit: none
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Course, content: {application/json: {schema: {$ref: '#/components/schemas/CourseDetail'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/courses/{id}/draft:
+    get:
+      operationId: getCourseDraft
+      tags: [courses]
+      x-permission: course:edit
+      x-audit: none
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Draft, content: {application/json: {schema: {$ref: '#/components/schemas/Draft'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    put:
+      operationId: saveCourseDraft
+      tags: [courses]
+      x-permission: course:edit
+      x-audit: course.edit
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseRequest'}}}}
+      responses:
+        '200': {description: Saved, content: {application/json: {schema: {$ref: '#/components/schemas/VersionResult'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/courses/{id}/publish:
+    post:
+      operationId: publishCourse
+      tags: [courses]
+      x-permission: course:publish
+      x-audit: course.publish
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Published, content: {application/json: {schema: {$ref: '#/components/schemas/VersionResult'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/courses/{id}/enrolments:
+    post:
+      operationId: enrolInCourse
+      tags: [enrolments]
+      x-permission: enrolment:create
+      x-audit: enrolment.create
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        '201': {description: Enrolment, content: {application/json: {schema: {$ref: '#/components/schemas/ID'}}}}
+        '200': {description: Existing enrolment, content: {application/json: {schema: {$ref: '#/components/schemas/ID'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/enrolments/{id}/outline:
+    get:
+      operationId: getEnrolmentOutline
+      tags: [enrolments]
+      x-permission: enrolment:read
+      x-audit: enrolment.read
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Outline, content: {application/json: {schema: {$ref: '#/components/schemas/Outline'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/enrolments/{id}/lessons/{lesson}:
+    get:
+      operationId: getLesson
+      tags: [lessons]
+      x-permission: lesson:read
+      x-audit: lesson.read
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}, {name: lesson, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Lesson, content: {application/json: {schema: {$ref: '#/components/schemas/Lesson'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/enrolments/{id}/lessons/{lesson}/completion:
+    put:
+      operationId: completeLesson
+      tags: [lessons]
+      x-permission: progress:write
+      x-audit: progress.complete
+      security: [{bearerAuth: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}, {name: lesson, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Completion, content: {application/json: {schema: {$ref: '#/components/schemas/Completion'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/audit/events:
+    get:
+      operationId: listAuditEvents
+      tags: [audit]
+      x-permission: authenticated
+      x-required-permission-any: [audit:read, platform:audit:read]
+      x-audit: audit.read
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: object, in: query, schema: {type: string}}
+        - {name: actor, in: query, schema: {type: string}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: unresolved, in: query, schema: {type: boolean}}
+        - {name: cursor, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: Audit events, content: {application/json: {schema: {$ref: '#/components/schemas/AuditEventList'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/audit/verify:
+    get:
+      operationId: verifyAuditChain
+      tags: [audit]
+      x-permission: authenticated
+      x-required-permission-any: [audit:read, platform:audit:read]
+      x-audit: audit.verify
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Chain verification, content: {application/json: {schema: {$ref: '#/components/schemas/AuditVerify'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+    refreshCookie: {type: apiKey, in: cookie, name: lms_refresh, description: HttpOnly, SameSite=Strict, Secure unless local HTTP}
+  responses:
+    Error: {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  schemas:
+    Error: {type: object, required: [error], additionalProperties: false, properties: {error: {type: string}}}
+    ID: {type: object, required: [id], additionalProperties: false, properties: {id: {type: string}, version: {type: integer}}}
+    Version: {type: object, required: [id, version], additionalProperties: false, properties: {id: {type: string}, version: {type: integer}}}
+    LoginRequest: {type: object, required: [Email, Password], additionalProperties: false, properties: {Email: {type: string}, Password: {type: string}}}
+    BootstrapRequest: {type: object, required: [Token, Email, DisplayName, Password], additionalProperties: false, properties: {Token: {type: string}, Email: {type: string}, DisplayName: {type: string}, Password: {type: string}}}
+    Session: {type: object, required: [accessToken, expiresAt], additionalProperties: false, properties: {accessToken: {type: string}, expiresAt: {type: string, format: date-time}}}
+    Me: {type: object, required: [id, email, displayName, platform, permissions, roles], additionalProperties: false, properties: {id: {type: string}, email: {type: string}, displayName: {type: string}, platform: {type: boolean}, tenant: {nullable: true, allOf: [{$ref: '#/components/schemas/TenantIdentity'}]}, permissions: {type: array, items: {type: string}}, roles: {type: array, items: {type: string}}}}
+    TenantIdentity: {type: object, required: [id, name, slug, country], additionalProperties: false, properties: {id: {type: string}, name: {type: string}, slug: {type: string}, country: {type: string}}}
+    Tenant: {type: object, required: [id, name, slug, country, status], additionalProperties: false, properties: {id: {type: string}, name: {type: string}, slug: {type: string}, country: {type: string}, status: {type: string}}}
+    TenantRequest: {type: object, required: [Name, Slug, Country, AdminEmail, AdminName, AdminPassword], additionalProperties: false, properties: {Name: {type: string}, Slug: {type: string}, Country: {type: string}, AdminEmail: {type: string}, AdminName: {type: string}, AdminPassword: {type: string}}}
+    DeleteTenantRequest: {type: object, required: [confirmSlug], additionalProperties: false, properties: {confirmSlug: {type: string}}}
+    User: {type: object, required: [id, email, displayName, status, roles], additionalProperties: false, properties: {id: {type: string}, email: {type: string}, displayName: {type: string}, status: {type: string}, roles: {type: array, items: {$ref: '#/components/schemas/RoleBinding'}}}}
+    UserRequest: {type: object, required: [Email, DisplayName, Password, Role], additionalProperties: false, properties: {Email: {type: string}, DisplayName: {type: string}, Password: {type: string}, Role: {$ref: '#/components/schemas/RoleRequest'}}}
+    Role: {type: object, required: [name, permissions], additionalProperties: false, properties: {name: {type: string}, permissions: {type: array, items: {type: string}}}}
+    RoleBinding: {type: object, required: [id, role, scopeKind], additionalProperties: false, properties: {id: {type: string}, role: {type: string}, scopeKind: {type: string}, scopeId: {type: string}}}
+    RoleRequest: {type: object, required: [role], additionalProperties: false, properties: {role: {type: string}, scopeKind: {type: string}, scopeId: {type: string}}}
+    Course: {type: object, required: [id, title, category, summary, publishedVersion, latestVersion, modules, lessons, minutes], additionalProperties: false, properties: {id: {type: string}, title: {type: string}, category: {type: string}, summary: {type: string}, publishedVersion: {type: integer}, latestVersion: {type: integer}, modules: {type: integer}, lessons: {type: integer}, minutes: {type: integer}}}
+    CourseList: {type: object, required: [courses, categories], additionalProperties: false, properties: {courses: {type: array, items: {$ref: '#/components/schemas/Course'}}, categories: {type: array, items: {type: string}}}}
+    CourseRequest: {type: object, required: [title, category, summary, outcomes, modules], additionalProperties: false, properties: {title: {type: string}, category: {type: string}, summary: {type: string}, outcomes: {type: array, items: {type: string}}, modules: {type: array, items: {$ref: '#/components/schemas/ModuleInput'}}}}
+    ModuleInput: {type: object, required: [title, lessons], additionalProperties: false, properties: {title: {type: string}, lessons: {type: array, items: {$ref: '#/components/schemas/LessonInput'}}}}
+    LessonInput: {type: object, required: [title, kind, body, minutes], additionalProperties: false, properties: {title: {type: string}, kind: {type: string, enum: [text, link]}, body: {type: string}, minutes: {type: integer}}}
+    VersionResult: {type: object, required: [id, version], additionalProperties: false, properties: {id: {type: string}, version: {type: integer}}}
+    CourseDetail: {type: object, required: [course, outcomes, modules, version, state], additionalProperties: false, properties: {course: {$ref: '#/components/schemas/Course'}, outcomes: {type: array, items: {type: string}}, modules: {type: array, items: {$ref: '#/components/schemas/Module'}}, version: {type: integer}, state: {type: string, enum: [draft, published]}, enrolmentId: {type: string}}}
+    Draft: {type: object, required: [title, category, summary, outcomes, modules, version, state], additionalProperties: false, properties: {title: {type: string}, category: {type: string}, summary: {type: string}, outcomes: {type: array, items: {type: string}}, modules: {type: array, items: {$ref: '#/components/schemas/ModuleInput'}}, version: {type: integer}, state: {type: string, enum: [draft, published]}}}
+    Module: {type: object, required: [id, title, lessons], additionalProperties: false, properties: {id: {type: string}, title: {type: string}, lessons: {type: array, items: {$ref: '#/components/schemas/Lesson'}}}}
+    Lesson: {type: object, required: [id, title, kind, minutes], additionalProperties: false, properties: {id: {type: string}, title: {type: string}, kind: {type: string, enum: [text, link]}, minutes: {type: integer}, body: {type: string}, done: {type: boolean}, module: {type: string}, nextLessonId: {type: string}}}
+    Enrolment: {type: object, required: [id, courseId, title, category, version, status, totalLessons, completedLessons, progress, enrolledAt, lastActivity], additionalProperties: false, properties: {id: {type: string}, courseId: {type: string}, title: {type: string}, category: {type: string}, version: {type: integer}, status: {type: string}, totalLessons: {type: integer}, completedLessons: {type: integer}, progress: {type: integer}, enrolledAt: {type: integer}, lastActivity: {type: integer}, nextLessonId: {type: string}, nextLessonTitle: {type: string}}}
+    EnrolmentRequest: {type: object, additionalProperties: false, properties: {userId: {type: string}}}
+    Outline: {type: object, required: [enrolment, modules], additionalProperties: false, properties: {enrolment: {$ref: '#/components/schemas/Enrolment'}, modules: {type: array, items: {$ref: '#/components/schemas/Module'}}}}
+    Completion: {type: object, required: [id, courseId, title, category, version, status, totalLessons, completedLessons, progress, enrolledAt, lastActivity], additionalProperties: false, properties: {id: {type: string}, courseId: {type: string}, title: {type: string}, category: {type: string}, version: {type: integer}, status: {type: string, enum: [active, completed]}, totalLessons: {type: integer}, completedLessons: {type: integer}, progress: {type: integer}, enrolledAt: {type: integer}, lastActivity: {type: integer}, nextLessonId: {type: string}, nextLessonTitle: {type: string}}}
+    Dashboard: {type: object, required: [activeCourses, completedCourses, averageProgress, continueLearning], additionalProperties: false, properties: {activeCourses: {type: integer}, completedCourses: {type: integer}, averageProgress: {type: integer}, continueLearning: {type: array, items: {$ref: '#/components/schemas/Enrolment'}}}}
+    AuditEventList: {type: object, required: [events], additionalProperties: false, properties: {events: {type: array, items: {$ref: '#/components/schemas/AuditEvent'}}, nextCursor: {type: string}}}
+    AuditEvent: {type: object, required: [schema_version, event_id, operation_id, phase, chain_id, tenant_id, seq, occurred_at, actor_type, actor_id, action, object_type, object_id, object_version, subject_id, role_code, scope_kind, scope_id, result, reason_code, request_id, ip_class, prev_hash, hash], additionalProperties: false, properties: {schema_version: {type: integer}, event_id: {type: string}, operation_id: {type: string}, phase: {type: string}, chain_id: {type: string}, tenant_id: {type: string, nullable: true}, seq: {type: integer}, occurred_at: {type: string, format: date-time}, actor_type: {type: string}, actor_id: {type: string, nullable: true}, action: {type: string}, object_type: {type: string}, object_id: {type: string, nullable: true}, object_version: {type: integer, nullable: true}, subject_id: {type: string, nullable: true}, role_code: {type: string, nullable: true}, scope_kind: {type: string, nullable: true}, scope_id: {type: string, nullable: true}, result: {type: string, nullable: true}, reason_code: {type: string}, request_id: {type: string}, ip_class: {type: string}, prev_hash: {type: string}, hash: {type: string}}}
+    AuditVerify: {type: object, required: [chain, ok, checked, firstBadSeq], additionalProperties: false, properties: {chain: {type: string}, ok: {type: boolean}, checked: {type: integer}, firstBadSeq: {type: integer}}}

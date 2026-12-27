@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"lms-poc/internal/audit"
 	"lms-poc/internal/authn"
 	"lms-poc/internal/graph"
 	"lms-poc/internal/httpapi"
@@ -68,9 +69,14 @@ func TestRBACAndTenantIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Close()
+	store, err := audit.Open(ctx, os.Getenv("LMS_AUDIT_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
 	signer, _ := authn.NewSigner(authn.GenerateSeed())
 	boot := graph.NewID("boot")
-	srv := httptest.NewServer(httpapi.New(g, signer, httpapi.Config{BootstrapToken: boot}).Handler())
+	srv := httptest.NewServer(httpapi.New(g, signer, store, httpapi.Config{BootstrapToken: boot}).Handler())
 	defer srv.Close()
 	e := &env{t, srv}
 

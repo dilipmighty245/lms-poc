@@ -110,3 +110,14 @@ The prototype is a UX and scope statement. Its role map is a navigation list onl
 ## 4. Open source gap
 
 `cybershield_design.md` in `carbon-poc` exists only on the branch `docs/utility-intelligence-cybershield`, which was not readable from the local checkout. Plan 10 relies on architecture.md for Cyber Shield and lists reconciliation as a decision.
+
+## 5. Closed implementation gaps and remaining gaps
+
+- Audit ledger gap: closed by the PostgreSQL append-only application ledger and verification API; see [README](../README.md#configuration).
+- OpenAPI gap: closed by `backend/api/openapi.yaml` and the generated UI client; see [README](../README.md#make-targets-repo-root).
+- Signed external checkpoints and retention are not implemented.
+- MFA for administrators is not implemented.
+- Forced password change for the default administrator is not implemented.
+- Published course content has no content hash.
+- Generated Nexus Update helpers delete the object after an unexpected update error, affecting user, platform admin and session updates; the role update path was replaced by a safe patch.
+- `ui/tsconfig.tsbuildinfo` is tracked in git.

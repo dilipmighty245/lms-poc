@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -222,6 +223,7 @@ func (s *Server) getCourse(c *Call) {
 
 func (s *Server) createCourse(c *Call) {
 	if !c.requireTenant() || !c.Allow(authz.CourseCreate, authz.Resource{}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "forbidden")
 		return
 	}
@@ -235,14 +237,27 @@ func (s *Server) createCourse(c *Call) {
 		return
 	}
 	id := graph.NewID("c")
+	if !c.BeginAudit("course", id) {
+		return
+	}
 	err := c.T.CreateCourse(c.R.Context(), graph.Course{ID: id, Title: in.Title, Category: in.Category, Summary: in.Summary,
 		CreatedBy: c.P.UserID, LatestVersion: 1, CreatedAt: time.Now().Unix()},
 		graph.Version{Number: 1, State: "draft", Outcomes: in.Outcomes, Modules: mods})
 	if err != nil {
+		var partial *graph.PartialWriteError
+		var ambiguous *graph.AmbiguousWriteError
+		if errors.As(err, &partial) {
+			c.Partial()
+		} else if errors.As(err, &ambiguous) {
+			c.Unknown()
+		} else {
+			c.Failed("internal_error")
+		}
 		c.Internal(err)
 		return
 	}
-	c.Audit("course.create", id)
+	c.SetAuditObject("course", id)
+	c.Succeeded()
 	c.JSON(http.StatusCreated, map[string]any{"id": id, "version": 1})
 }
 
@@ -258,6 +273,7 @@ func (s *Server) getDraft(c *Call) {
 		return
 	}
 	if !c.Allow(authz.CourseEdit, authz.Resource{Scopes: map[string]string{authz.ScopeCourse: id}}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusNotFound, "not found")
 		return
 	}
@@ -292,7 +308,8 @@ func (s *Server) saveDraft(c *Call) {
 		return
 	}
 	if !c.Allow(authz.CourseEdit, authz.Resource{Scopes: map[string]string{authz.ScopeCourse: id}}) {
-		c.Fail(http.StatusNotFound, "not found")
+		c.AuditDenied("permission_denied")
+		c.Fail(http.StatusForbidden, "forbidden")
 		return
 	}
 	var in courseIn
@@ -304,8 +321,12 @@ func (s *Server) saveDraft(c *Call) {
 		c.Fail(http.StatusBadRequest, msg)
 		return
 	}
+	if !c.BeginAudit("course", id) {
+		return
+	}
 	latest, err := c.T.GetVersion(ctx, id, k.LatestVersion)
 	if err != nil {
+		c.Failed("internal_error")
 		c.Internal(err)
 		return
 	}
@@ -317,10 +338,12 @@ func (s *Server) saveDraft(c *Call) {
 		err = c.T.AddDraftVersion(ctx, id, graph.Version{Number: number, State: "draft", Outcomes: in.Outcomes, Modules: mods})
 	}
 	if err != nil {
+		reportWriteError(c, err)
 		c.Internal(err)
 		return
 	}
-	c.Audit("course.edit", id)
+	c.SetAuditObject("course", id)
+	c.Succeeded()
 	c.JSON(http.StatusOK, map[string]any{"id": id, "version": number})
 }
 
@@ -336,6 +359,7 @@ func (s *Server) publish(c *Call) {
 		return
 	}
 	if !c.Allow(authz.CoursePublish, authz.Resource{Scopes: map[string]string{authz.ScopeCourse: id}}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusNotFound, "not found")
 		return
 	}
@@ -352,11 +376,16 @@ func (s *Server) publish(c *Call) {
 		c.Fail(http.StatusUnprocessableEntity, "add at least one lesson before publishing")
 		return
 	}
+	if !c.BeginAudit("course", id) {
+		return
+	}
 	if err := c.T.Publish(ctx, id, v.Number, time.Now().Unix()); err != nil {
+		reportWriteError(c, err)
 		c.Internal(err)
 		return
 	}
-	c.Audit("course.publish", id)
+	c.SetAuditObject("course", id)
+	c.Succeeded()
 	c.JSON(http.StatusOK, map[string]any{"id": id, "version": v.Number})
 }
 
@@ -433,21 +462,29 @@ func (s *Server) enrol(c *Call) {
 	}
 	res := authz.Resource{OwnerID: c.P.UserID, Scopes: map[string]string{authz.ScopeCourse: cid}}
 	if !c.Allow(authz.CourseRead, res) || !c.Allow(authz.EnrolmentCreate, res) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusForbidden, "forbidden")
 		return
 	}
 	// Deterministic id makes this idempotent per user and course, and atomic.
 	id := enrolmentID(c.P.UserID, cid)
+	if !c.BeginAudit("enrolment", id) {
+		return
+	}
 	now := time.Now().Unix()
 	err = c.T.CreateEnrolment(ctx, graph.Enrolment{ID: id, UserID: c.P.UserID, CourseID: cid, Version: k.PublishedVersion,
 		Status: "active", EnrolledAt: now, LastActivity: now})
 	created := err == nil
 	if err != nil && err != graph.ErrExists {
+		reportWriteError(c, err)
 		c.Internal(err)
 		return
 	}
 	if created {
-		c.Audit("enrolment.create", id)
+		c.SetAuditObject("enrolment", id)
+		c.Succeeded()
+	} else {
+		c.NoOp()
 	}
 	code := http.StatusOK
 	if created {
@@ -472,6 +509,7 @@ func (s *Server) loadEnrolment(c *Call, perm string) (*graph.Enrolment, bool) {
 		return nil, false
 	}
 	if !c.Allow(perm, authz.Resource{OwnerID: e.UserID, Scopes: map[string]string{authz.ScopeCourse: e.CourseID}}) {
+		c.AuditDenied("permission_denied")
 		c.Fail(http.StatusNotFound, "not found")
 		return nil, false
 	}
@@ -483,10 +521,19 @@ func (s *Server) outline(c *Call) {
 	if !ok {
 		return
 	}
+	if e.UserID != c.P.UserID && !c.BeginAudit("enrolment", e.ID) {
+		return
+	}
 	r, v, done, err := s.derive(c, *e)
 	if err != nil {
+		if e.UserID != c.P.UserID {
+			c.Failed("internal_error")
+		}
 		c.Internal(err)
 		return
+	}
+	if e.UserID != c.P.UserID {
+		c.Succeeded()
 	}
 	c.JSON(http.StatusOK, map[string]any{"enrolment": r, "modules": syllabus(v, done)})
 }
@@ -499,11 +546,17 @@ func (s *Server) lesson(c *Call) {
 	lid := c.R.PathValue("lesson")
 	v, err := c.T.GetVersion(c.R.Context(), e.CourseID, e.Version)
 	if err != nil {
+		if e.UserID != c.P.UserID {
+			c.Failed("internal_error")
+		}
 		c.Internal(err)
 		return
 	}
 	done, err := c.T.Completions(c.R.Context(), e.ID)
 	if err != nil {
+		if e.UserID != c.P.UserID {
+			c.Failed("internal_error")
+		}
 		c.Internal(err)
 		return
 	}
@@ -512,11 +565,17 @@ func (s *Server) lesson(c *Call) {
 			if l.ID != lid {
 				continue
 			}
+			if e.UserID != c.P.UserID && !c.BeginAudit("lesson", l.ID) {
+				return
+			}
 			_, d := done[l.ID]
 			resp := map[string]any{"id": l.ID, "title": l.Title, "kind": l.Kind, "body": l.Body, "minutes": l.Minutes,
 				"module": m.Title, "done": d}
 			if i+1 < len(m.Lessons) {
 				resp["nextLessonId"] = m.Lessons[i+1].ID
+			}
+			if e.UserID != c.P.UserID {
+				c.Succeeded()
 			}
 			c.JSON(http.StatusOK, resp)
 			return
@@ -547,11 +606,25 @@ func (s *Server) complete(c *Call) {
 		c.Fail(http.StatusNotFound, "not found")
 		return
 	}
-	if err := c.T.Complete(ctx, e.ID, lid, time.Now().Unix()); err != nil {
+	done, err := c.T.Completions(ctx, e.ID)
+	if err != nil {
 		c.Internal(err)
 		return
 	}
-	c.Audit("progress.complete", e.ID+":"+lid)
+	if !c.BeginAudit("lesson", lid) {
+		return
+	}
+	if _, alreadyDone := done[lid]; alreadyDone {
+		c.NoOp()
+	} else {
+		if err := c.T.Complete(ctx, e.ID, lid, time.Now().Unix()); err != nil {
+			reportWriteError(c, err)
+			c.Internal(err)
+			return
+		}
+		c.Succeeded()
+	}
+	c.SetAuditObject("lesson", lid)
 	e2, err := c.T.GetEnrolment(ctx, e.ID)
 	if err != nil {
 		c.Internal(err)

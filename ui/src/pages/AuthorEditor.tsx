@@ -2,14 +2,11 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Plus, Trash2 } from 'lucide-react'
-import { api } from '../api'
+import { request, type LessonInput, type ModuleInput } from '../api'
 import { useAuth } from '../auth'
 import { ErrorBox, Loading, PageHeader } from '../components/ui'
 
-type L = { title: string; kind: 'text' | 'link'; body: string; minutes: number }
-type M = { title: string; lessons: L[] }
-type Form = { title: string; category: string; summary: string; outcomes: string; modules: M[] }
-type Draft = { title: string; category: string; summary: string; outcomes: string[]; modules: M[]; version: number; state: string }
+type Form = { title: string; category: string; summary: string; outcomes: string; modules: ModuleInput[] }
 
 const blank: Form = { title: '', category: '', summary: '', outcomes: '', modules: [{ title: '', lessons: [{ title: '', kind: 'text', body: '', minutes: 5 }] }] }
 
@@ -21,7 +18,7 @@ export default function AuthorEditor() {
   const [f, setF] = useState<Form>(blank)
   const [state, setState] = useState<string>('new')
   const [notice, setNotice] = useState('')
-  const draft = useQuery({ queryKey: ['draft', id], enabled: !!id, queryFn: () => api<Draft>(`/api/courses/${id}/draft`) })
+  const draft = useQuery({ queryKey: ['draft', id], enabled: !!id, queryFn: () => request('getCourseDraft', { path: { id: id! } }) })
 
   useEffect(() => {
     if (draft.data) {
@@ -39,8 +36,8 @@ export default function AuthorEditor() {
 
   const save = useMutation({
     mutationFn: async () => id
-      ? api<{ id: string }>(`/api/courses/${id}/draft`, { method: 'PUT', body: payload() })
-      : api<{ id: string }>('/api/courses', { method: 'POST', body: payload() }),
+      ? request('saveCourseDraft', { path: { id: id! }, body: payload() })
+      : request('createCourse', { body: payload() }),
     onSuccess: async r => {
       await qc.invalidateQueries()
       setNotice('Draft saved.')
@@ -50,7 +47,7 @@ export default function AuthorEditor() {
   const publish = useMutation({
     mutationFn: async () => {
       const saved = await save.mutateAsync()
-      return api(`/api/courses/${saved.id}/publish`, { method: 'POST' })
+      return request('publishCourse', { path: { id: saved.id } })
     },
     onSuccess: async () => {
       await qc.invalidateQueries()
@@ -61,8 +58,8 @@ export default function AuthorEditor() {
   if (id && draft.isLoading) return <Loading />
   if (id && draft.error) return <ErrorBox error={draft.error} />
 
-  const setMod = (i: number, m: M) => setF({ ...f, modules: f.modules.map((x, j) => (j === i ? m : x)) })
-  const setLes = (i: number, j: number, l: L) => setMod(i, { ...f.modules[i], lessons: f.modules[i].lessons.map((x, k) => (k === j ? l : x)) })
+  const setMod = (i: number, m: ModuleInput) => setF({ ...f, modules: f.modules.map((x, j) => (j === i ? m : x)) })
+  const setLes = (i: number, j: number, l: LessonInput) => setMod(i, { ...f.modules[i], lessons: f.modules[i].lessons.map((x, k) => (k === j ? l : x)) })
   const busy = save.isPending || publish.isPending
 
   return (
@@ -91,7 +88,7 @@ export default function AuthorEditor() {
                   <div className="grid gap-3 sm:grid-cols-[1fr_140px_100px_auto]">
                     <div><label className="label" htmlFor={`l${i}-${j}`}>Lesson title</label><input id={`l${i}-${j}`} className="input" required value={l.title} onChange={e => setLes(i, j, { ...l, title: e.target.value })} /></div>
                     <div><label className="label" htmlFor={`k${i}-${j}`}>Type</label>
-                      <select id={`k${i}-${j}`} className="input" value={l.kind} onChange={e => setLes(i, j, { ...l, kind: e.target.value as L['kind'] })}>
+                      <select id={`k${i}-${j}`} className="input" value={l.kind} onChange={e => setLes(i, j, { ...l, kind: e.target.value as LessonInput['kind'] })}>
                         <option value="text">Text (markdown)</option><option value="link">External link</option>
                       </select></div>
                     <div><label className="label" htmlFor={`t${i}-${j}`}>Minutes</label><input id={`t${i}-${j}`} className="input" type="number" min={0} max={1000} value={l.minutes} onChange={e => setLes(i, j, { ...l, minutes: Number(e.target.value) })} /></div>

@@ -1,7 +1,7 @@
 # Carbon LMS — Plan 01: Sign-in and Learning Module
 
 **Date:** 25 December 2026\
-**Status:** Implemented on the recommended defaults for D2 to D7 (see section 10). Audit ledger and OpenAPI follow-up designed in `features/plan1-audit-openapi` (D1 decided, section 10).\
+**Status:** Implemented on the recommended defaults for D2 to D7 (see section 10). Audit ledger and OpenAPI follow-up implemented (D1 decided, section 10).\
 **Scope:** Sign-in plus the five screens of `01_learning.html` (Overview, Course catalogue, My learning, Course overview, Lesson player), with a real backend, real RBAC and the Nexus graph as the system of record.\
 **Builds on:** [architecture.md](architecture.md). Where this plan narrows or changes that document, it says so.
 

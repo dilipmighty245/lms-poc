@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
-import { api, type Course } from '../api'
+import { request } from '../api'
 import { Empty, ErrorBox, Loading, PageHeader } from '../components/ui'
 
 export default function AuthorList() {
-  const q = useQuery({ queryKey: ['courses', '', ''], queryFn: () => api<{ courses: Course[] }>('/api/courses') })
+  const q = useQuery({ queryKey: ['courses', '', ''], queryFn: () => request('listCourses') })
   return (
     <>
       <PageHeader title="Author courses" subtitle="Create, edit and publish courses."

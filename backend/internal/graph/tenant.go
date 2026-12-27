@@ -2,9 +2,15 @@ package graph
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	nx "lms-poc/build/nexus-client"
 	"sort"
+	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	dirv1 "lms-poc/build/apis/directory.lms.io/v1"
 )
 
@@ -42,9 +48,35 @@ func (t *Tenant) UpdateUser(ctx context.Context, u User) error {
 	if err != nil {
 		return mapErr(err)
 	}
-	n.Spec.DisplayName, n.Spec.Status, n.Spec.PwHash, n.Spec.Failed, n.Spec.LockedUntil =
-		u.DisplayName, u.Status, u.PwHash, u.Failed, u.LockedUntil
-	return mapErr(n.Update(ctx))
+	patch, err := json.Marshal(struct {
+		Spec struct {
+			DisplayName string `json:"displayName"`
+			Status      string `json:"status"`
+			PwHash      string `json:"pwHash"`
+			Failed      int    `json:"failed"`
+			LockedUntil int64  `json:"lockedUntil"`
+		} `json:"spec"`
+	}{Spec: struct {
+		DisplayName string `json:"displayName"`
+		Status      string `json:"status"`
+		PwHash      string `json:"pwHash"`
+		Failed      int    `json:"failed"`
+		LockedUntil int64  `json:"lockedUntil"`
+	}{u.DisplayName, u.Status, u.PwHash, u.Failed, u.LockedUntil}})
+	if err != nil {
+		return err
+	}
+	updateCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err = t.roles.DirectoryLmsV1().Users().Patch(updateCtx, n.GetName(), types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return classifyUpdatePatchError(err)
+	}
+	waitForCachedUpdate(updateCtx, func() bool {
+		cached, getErr := t.GetUser(updateCtx, u.ID)
+		return getErr == nil && cached.DisplayName == u.DisplayName && cached.Status == u.Status && cached.PwHash == u.PwHash && cached.Failed == u.Failed && cached.LockedUntil == u.LockedUntil
+	})
+	return nil
 }
 
 func (t *Tenant) ListUsers(ctx context.Context) ([]User, error) {
@@ -78,6 +110,76 @@ func (t *Tenant) GetRole(ctx context.Context, name string) (*Role, error) {
 		return nil, mapErr(err)
 	}
 	return &Role{Name: n.Spec.RoleName, Permissions: nonNil(n.Spec.Permissions), System: n.Spec.System}, nil
+}
+
+// EnsurePermission returns a copy of permissions with perm present exactly once.
+func EnsurePermission(permissions []string, perm string) ([]string, bool) {
+	for _, existing := range permissions {
+		if existing == perm {
+			return append([]string(nil), permissions...), false
+		}
+	}
+	updated := append(append([]string(nil), permissions...), perm)
+	return updated, true
+}
+
+// EnsureSystemRolePermission adds a permission to an existing system role without
+// removing any permission already stored on that role.
+func (t *Tenant) EnsureSystemRolePermission(ctx context.Context, name, perm string) (bool, error) {
+	role, err := t.GetRole(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	if !role.System {
+		return false, fmt.Errorf("role %q is not a system role", name)
+	}
+	permissions, changed := EnsurePermission(role.Permissions, perm)
+	if !changed {
+		return false, nil
+	}
+	role.Permissions = permissions
+	if err := t.updateRole(ctx, *role); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// SetSystemRolePermissions updates a system role's permissions while preserving metadata.
+func (t *Tenant) SetSystemRolePermissions(ctx context.Context, name string, permissions []string) error {
+	role, err := t.GetRole(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !role.System {
+		return fmt.Errorf("role %q is not a system role", name)
+	}
+	role.Permissions = append([]string(nil), permissions...)
+	return t.updateRole(ctx, *role)
+}
+
+func (t *Tenant) updateRole(ctx context.Context, role Role) error {
+	n, err := t.inst.GetRoles(ctx, role.Name)
+	if err != nil {
+		return mapErr(err)
+	}
+	patch, err := json.Marshal(struct {
+		Spec struct {
+			Permissions []string `json:"permissions"`
+		} `json:"spec"`
+	}{Spec: struct {
+		Permissions []string `json:"permissions"`
+	}{Permissions: role.Permissions}})
+	if err != nil {
+		return err
+	}
+	updateCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err = t.roles.DirectoryLmsV1().Roles().Patch(updateCtx, n.GetName(), types.MergePatchType, patch, metav1.PatchOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	// The role subscription refreshes the generated-client cache from this patch.
+	return err
 }
 
 func (t *Tenant) ListRoles(ctx context.Context) ([]Role, error) {
@@ -183,9 +285,15 @@ func (t *Tenant) CreateCourse(ctx context.Context, c Course, v Version) error {
 		CourseID: c.ID, Title: c.Title, Category: c.Category, Summary: c.Summary, CreatedBy: c.CreatedBy,
 		LatestVersion: c.LatestVersion, PublishedVersion: c.PublishedVersion, CreatedAt: c.CreatedAt}})
 	if err != nil {
-		return mapErr(err)
+		return classifyCreateCourseError(err)
 	}
-	return t.writeVersion(ctx, n, v)
+	if err := t.takeVersionWriteFault(); err != nil {
+		return &PartialWriteError{Err: err}
+	}
+	if err := t.writeVersion(ctx, n, v); err != nil {
+		return &PartialWriteError{Err: err}
+	}
+	return nil
 }
 
 func (t *Tenant) writeVersion(ctx context.Context, course interface {
@@ -194,9 +302,12 @@ func (t *Tenant) writeVersion(ctx context.Context, course interface {
 	vn, err := course.AddVersions(ctx, &dirv1.CourseVersion{ObjectMeta: meta(vname(v.Number)), Spec: dirv1.CourseVersionSpec{
 		Number: v.Number, State: v.State, Outcomes: v.Outcomes, PublishedAt: v.PublishedAt}})
 	if err != nil {
-		return mapErr(err)
+		return classifyCreateCourseError(err)
 	}
-	return t.writeModules(ctx, vn, v.Modules)
+	if err := t.writeModules(ctx, vn, v.Modules); err != nil {
+		return &PartialWriteError{Err: err}
+	}
+	return nil
 }
 
 func (t *Tenant) writeModules(ctx context.Context, vn *nx.DirectoryCourseVersion, mods []Module) error {
@@ -284,20 +395,35 @@ func (t *Tenant) ReplaceDraft(ctx context.Context, courseID string, number int, 
 	if err != nil {
 		return mapErr(err)
 	}
+	wrote := false
 	for _, mn := range existing {
 		if err := vn.DeleteModules(ctx, mn.DisplayName()); err != nil {
-			return mapErr(err)
+			if wrote {
+				return &PartialWriteError{Err: mapErr(err)}
+			}
+			return classifyCreateCourseError(err)
 		}
+		wrote = true
 	}
 	vn.Spec.Outcomes = outcomes
 	if err := vn.Update(ctx); err != nil {
-		return mapErr(err)
+		if wrote {
+			return &PartialWriteError{Err: mapErr(err)}
+		}
+		return classifyCreateCourseError(err)
+	}
+	wrote = true
+	if err := t.takeVersionWriteFault(); err != nil {
+		return &PartialWriteError{Err: err}
 	}
 	cn.Spec.Title, cn.Spec.Category, cn.Spec.Summary = c.Title, c.Category, c.Summary
 	if err := cn.Update(ctx); err != nil {
-		return mapErr(err)
+		return &PartialWriteError{Err: mapErr(err)}
 	}
-	return t.writeModules(ctx, vn, mods)
+	if err := t.writeModules(ctx, vn, mods); err != nil {
+		return &PartialWriteError{Err: err}
+	}
+	return nil
 }
 
 // AddDraftVersion creates a successor draft (published versions are immutable).
@@ -309,8 +435,14 @@ func (t *Tenant) AddDraftVersion(ctx context.Context, courseID string, v Version
 	if err := t.writeVersion(ctx, cn, v); err != nil {
 		return err
 	}
+	if err := t.takeVersionWriteFault(); err != nil {
+		return &PartialWriteError{Err: err}
+	}
 	cn.Spec.LatestVersion = v.Number
-	return mapErr(cn.Update(ctx))
+	if err := cn.Update(ctx); err != nil {
+		return &PartialWriteError{Err: mapErr(err)}
+	}
+	return nil
 }
 
 // Publish marks the version published and makes it the course's live version.
@@ -325,7 +457,10 @@ func (t *Tenant) Publish(ctx context.Context, courseID string, number int, at in
 	}
 	vn.Spec.State, vn.Spec.PublishedAt = "published", at
 	if err := vn.Update(ctx); err != nil {
-		return mapErr(err)
+		return classifyCreateCourseError(err)
+	}
+	if err := t.takeVersionWriteFault(); err != nil {
+		return &PartialWriteError{Err: err}
 	}
 	if prev := cn.Spec.PublishedVersion; prev != 0 && prev != number {
 		if pn, err := cn.GetVersions(ctx, vname(prev)); err == nil {
@@ -334,7 +469,10 @@ func (t *Tenant) Publish(ctx context.Context, courseID string, number int, at in
 		}
 	}
 	cn.Spec.PublishedVersion = number
-	return mapErr(cn.Update(ctx))
+	if err := cn.Update(ctx); err != nil {
+		return &PartialWriteError{Err: mapErr(err)}
+	}
+	return nil
 }
 
 // ---- enrolments and progress ----
@@ -414,12 +552,26 @@ func (t *Tenant) Complete(ctx context.Context, enrolmentID, lessonID string, at 
 	if _, err := en.GetCompletions(ctx, lessonID); err == nil {
 		return nil
 	}
+	created := false
 	if _, err := en.AddCompletions(ctx, &dirv1.LessonCompletion{ObjectMeta: meta(lessonID),
 		Spec: dirv1.LessonCompletionSpec{LessonID: lessonID, CompletedAt: at}}); err != nil && mapErr(err) != ErrExists {
-		return mapErr(err)
+		return classifyCreateCourseError(err)
+	} else if err == nil {
+		created = true
+	}
+	if created {
+		if err := t.takeVersionWriteFault(); err != nil {
+			return &PartialWriteError{Err: err}
+		}
 	}
 	en.Spec.LastActivity = at
-	return mapErr(en.Update(ctx))
+	if err := en.Update(ctx); err != nil {
+		if created {
+			return &PartialWriteError{Err: mapErr(err)}
+		}
+		return mapErr(err)
+	}
+	return nil
 }
 
 // nonNil keeps empty lists as [] in API responses: Nexus omits empty fields, and

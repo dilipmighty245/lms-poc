@@ -128,7 +128,7 @@ Settings are consumed by other modules through one server-side check (for exampl
 
 | # | Deliverable | Exit gate |
 | --- | --- | --- |
-| G1 | Audit service, schema, hash chaining, read scopes. Foundation slice delivered under plan 01 (`features/plan1-audit-openapi`); checkpoints remain here | Immutability, chain and crash-boundary tests pass |
+| G1 | Audit service, schema, hash chaining, read scopes. Foundation slice delivered under plan 01; checkpoints remain here | Immutability, chain and crash-boundary tests pass |
 | G2 | Event coverage across existing modules, CI check | Every state-changing route emits its event |
 | G3 | Settings service with versions, floors and server-side enforcement | Settings tests pass |
 | G4 | Analytics rollups with thresholds and exports | Threshold and differencing tests pass |

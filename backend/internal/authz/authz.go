@@ -6,18 +6,20 @@ import "sort"
 
 // Permissions are fixed in code and versioned with the API. Tenants cannot invent them.
 const (
-	CourseRead      = "course:read"
-	CourseCreate    = "course:create"
-	CourseEdit      = "course:edit"
-	CoursePublish   = "course:publish"
-	EnrolmentCreate = "enrolment:create"
-	EnrolmentRead   = "enrolment:read"
-	LessonRead      = "lesson:read"
-	ProgressWrite   = "progress:write"
-	UserManage      = "user:manage"
-	RoleAssign      = "role:assign"
-	TenantDelete    = "tenant:delete"
-	TenantProvision = "tenant:provision"
+	CourseRead        = "course:read"
+	CourseCreate      = "course:create"
+	CourseEdit        = "course:edit"
+	CoursePublish     = "course:publish"
+	EnrolmentCreate   = "enrolment:create"
+	EnrolmentRead     = "enrolment:read"
+	LessonRead        = "lesson:read"
+	ProgressWrite     = "progress:write"
+	UserManage        = "user:manage"
+	RoleAssign        = "role:assign"
+	TenantDelete      = "tenant:delete"
+	TenantProvision   = "tenant:provision"
+	AuditRead         = "audit:read"
+	PlatformAuditRead = "platform:audit:read"
 )
 
 // SelfSuffix marks a permission that only applies to resources the principal owns.
@@ -33,6 +35,7 @@ var allPermissions = map[string]bool{
 	CourseRead: true, CourseCreate: true, CourseEdit: true, CoursePublish: true,
 	EnrolmentCreate: true, EnrolmentRead: true, LessonRead: true, ProgressWrite: true,
 	UserManage: true, RoleAssign: true, TenantProvision: true, TenantDelete: true,
+	AuditRead: true, PlatformAuditRead: true,
 }
 
 // ValidPermission reports whether p (optionally with the :self suffix) is defined.
@@ -52,7 +55,7 @@ var SystemRoles = map[string][]string{
 	// The :self learner permissions let an admin assign the student role without
 	// escalating: they only ever apply to the admin's own enrolments.
 	"institution_admin": {CourseRead, CourseCreate, CourseEdit, CoursePublish, LessonRead, EnrolmentRead, UserManage, RoleAssign,
-		EnrolmentCreate + SelfSuffix, ProgressWrite + SelfSuffix},
+		EnrolmentCreate + SelfSuffix, ProgressWrite + SelfSuffix, AuditRead},
 	// Defined now, no permissions granted yet (plan 01 §2.1).
 	"examiner":      {},
 	"lab_admin":     {},
@@ -62,7 +65,7 @@ var SystemRoles = map[string][]string{
 // PlatformPermissions are held only by platform principals, never via tenant roles.
 // Deleting an institution destroys all of its data, so it is a separate permission
 // that no tenant role can carry.
-var PlatformPermissions = []string{TenantProvision, TenantDelete}
+var PlatformPermissions = []string{TenantProvision, TenantDelete, PlatformAuditRead}
 
 type Grant struct {
 	Perm      string

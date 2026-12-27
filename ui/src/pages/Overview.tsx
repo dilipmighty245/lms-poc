@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Gauge, PlayCircle } from 'lucide-react'
-import { api, type Dashboard } from '../api'
+import { request } from '../api'
 import { useAuth } from '../auth'
 import { Cover, Empty, ErrorBox, Loading, PageHeader, ProgressBar, ago } from '../components/ui'
 
@@ -19,7 +19,7 @@ function Kpi({ label, value, icon }: { label: string; value: string; icon: React
 
 export default function Overview() {
   const { me, can } = useAuth()
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/api/me/dashboard') })
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => request('getDashboard') })
   const first = me?.displayName.split(' ')[0]
 
   return (

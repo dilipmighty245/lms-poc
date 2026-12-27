@@ -9,14 +9,20 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	buildclient "lms-poc/build/client/clientset/versioned"
 
 	dirv1 "lms-poc/build/apis/directory.lms.io/v1"
 	platv1 "lms-poc/build/apis/platform.lms.io/v1"
@@ -28,6 +34,60 @@ var (
 	ErrNotFound = errors.New("not found")
 	ErrExists   = errors.New("already exists")
 )
+
+type PartialWriteError struct{ Err error }
+
+func (e *PartialWriteError) Error() string { return e.Err.Error() }
+func (e *PartialWriteError) Unwrap() error { return e.Err }
+
+type AmbiguousWriteError struct{ Err error }
+
+func (e *AmbiguousWriteError) Error() string { return e.Err.Error() }
+func (e *AmbiguousWriteError) Unwrap() error { return e.Err }
+
+func classifyCreateCourseError(err error) error {
+	var status apierrors.APIStatus
+	if errors.As(err, &status) && status.Status().Code >= 500 ||
+		apierrors.IsTimeout(err) ||
+		apierrors.IsServerTimeout(err) ||
+		apierrors.IsInternalError(err) ||
+		apierrors.IsServiceUnavailable(err) ||
+		apierrors.IsTooManyRequests(err) {
+		return &AmbiguousWriteError{Err: err}
+	}
+	if errors.As(err, &status) {
+		return mapErr(err)
+	}
+	return &AmbiguousWriteError{Err: err}
+}
+
+func classifyUpdatePatchError(err error) error {
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	return classifyCreateCourseError(err)
+}
+
+func waitForCachedUpdate(ctx context.Context, matches func() bool) {
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if matches() {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			log.Printf("warning: graph update succeeded but cache did not converge before context ended")
+			return
+		case <-deadline.C:
+			log.Printf("warning: graph update succeeded but cache did not converge before timeout")
+			return
+		case <-ticker.C:
+		}
+	}
+}
 
 func mapErr(err error) error {
 	switch {
@@ -58,7 +118,15 @@ func EmailKey(email string) string {
 
 func meta(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name} }
 
-type Graph struct{ c *nx.Clientset }
+type Graph struct {
+	c *nx.Clientset
+	// typed is the plain generated Kubernetes clientset. It is used where the Nexus helpers
+	// would delete the object on a failed update or retry for minutes (role patches, sessions).
+	typed buildclient.Interface
+	// versionWriteFault is set only by integration tests (fault_integration.go). It is atomic
+	// because Tenant is called concurrently by every request.
+	versionWriteFault atomic.Pointer[error]
+}
 
 // Connect opens the Nexus graph on the cluster in kubeconfig (or in-cluster),
 // starts the relationship subscriptions and ensures the root singletons exist.
@@ -78,13 +146,17 @@ func Connect(ctx context.Context, kubeconfig string) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
+	typed, err := buildclient.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
 	c.SubscribeAll()
 	syncCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if err := c.WaitForCacheSync(syncCtx); err != nil {
 		return nil, fmt.Errorf("graph cache sync: %w", err)
 	}
-	g := &Graph{c: c}
+	g := &Graph{c: c, typed: typed}
 	if err := g.ensureRoots(ctx); err != nil {
 		return nil, err
 	}
@@ -172,7 +244,11 @@ func (g *Graph) DeletePlatformAdmin(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return mapErr(p.DeleteAdmins(ctx, id))
+	if err := mapErr(p.DeleteAdmins(ctx, id)); err != nil {
+		return err
+	}
+	_, err = g.DeleteSessionsBySubject(ctx, id)
+	return err
 }
 
 func (g *Graph) GetPlatformAdmin(ctx context.Context, id string) (*PlatformAdmin, error) {
@@ -198,8 +274,33 @@ func (g *Graph) UpdatePlatformAdmin(ctx context.Context, a PlatformAdmin) error 
 	if err != nil {
 		return mapErr(err)
 	}
-	n.Spec.Status, n.Spec.PwHash, n.Spec.Failed, n.Spec.LockedUntil = a.Status, a.PwHash, a.Failed, a.LockedUntil
-	return mapErr(n.Update(ctx))
+	patch, err := json.Marshal(struct {
+		Spec struct {
+			Status      string `json:"status"`
+			PwHash      string `json:"pwHash"`
+			Failed      int    `json:"failed"`
+			LockedUntil int64  `json:"lockedUntil"`
+		} `json:"spec"`
+	}{Spec: struct {
+		Status      string `json:"status"`
+		PwHash      string `json:"pwHash"`
+		Failed      int    `json:"failed"`
+		LockedUntil int64  `json:"lockedUntil"`
+	}{a.Status, a.PwHash, a.Failed, a.LockedUntil}})
+	if err != nil {
+		return err
+	}
+	updateCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err = g.typed.PlatformLmsV1().PlatformAdmins().Patch(updateCtx, n.GetName(), types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return classifyUpdatePatchError(err)
+	}
+	waitForCachedUpdate(updateCtx, func() bool {
+		cached, getErr := g.GetPlatformAdmin(updateCtx, a.ID)
+		return getErr == nil && cached.Status == a.Status && cached.PwHash == a.PwHash && cached.Failed == a.Failed && cached.LockedUntil == a.LockedUntil
+	})
+	return nil
 }
 
 type Session struct {
@@ -241,8 +342,162 @@ func (g *Graph) UpdateSession(ctx context.Context, s Session) error {
 	if err != nil {
 		return mapErr(err)
 	}
-	n.Spec.RefreshHash, n.Spec.ExpiresAt, n.Spec.Revoked = s.RefreshHash, s.ExpiresAt, s.Revoked
-	return mapErr(n.Update(ctx))
+	patch, err := json.Marshal(struct {
+		Spec struct {
+			RefreshHash string `json:"refreshHash"`
+			ExpiresAt   int64  `json:"expiresAt"`
+			Revoked     bool   `json:"revoked"`
+		} `json:"spec"`
+	}{Spec: struct {
+		RefreshHash string `json:"refreshHash"`
+		ExpiresAt   int64  `json:"expiresAt"`
+		Revoked     bool   `json:"revoked"`
+	}{s.RefreshHash, s.ExpiresAt, s.Revoked}})
+	if err != nil {
+		return err
+	}
+	updateCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err = g.typed.PlatformLmsV1().Sessions().Patch(updateCtx, n.GetName(), types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return classifyUpdatePatchError(err)
+	}
+	waitForCachedUpdate(updateCtx, func() bool {
+		cached, getErr := g.GetSession(updateCtx, s.ID)
+		return getErr == nil && cached.RefreshHash == s.RefreshHash && cached.ExpiresAt == s.ExpiresAt && cached.Revoked == s.Revoked
+	})
+	return nil
+}
+
+func (g *Graph) DeleteSessionsBySubject(ctx context.Context, subjectID string) (int, error) {
+	p, err := g.platform(ctx)
+	if err != nil {
+		return 0, err
+	}
+	sessions, err := p.GetAllSessions(ctx)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	deleted := 0
+	var failures []error
+	for _, n := range sessions {
+		if err := ctx.Err(); err != nil {
+			return deleted, errors.Join(errors.Join(failures...), err)
+		}
+		if n.Spec.SubjectID != subjectID {
+			continue
+		}
+		if err := g.deleteSession(ctx, n.Name); err != nil {
+			failures = append(failures, fmt.Errorf("delete session: %w", err))
+			continue
+		}
+		deleted++
+	}
+	return deleted, errors.Join(failures...)
+}
+
+func (g *Graph) DeleteSessionsByTenant(ctx context.Context, tenantID string) (int, error) {
+	p, err := g.platform(ctx)
+	if err != nil {
+		return 0, err
+	}
+	sessions, err := p.GetAllSessions(ctx)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	deleted := 0
+	var failures []error
+	for _, n := range sessions {
+		if err := ctx.Err(); err != nil {
+			return deleted, errors.Join(errors.Join(failures...), err)
+		}
+		if n.Spec.TenantID != tenantID {
+			continue
+		}
+		if err := g.deleteSession(ctx, n.Name); err != nil {
+			failures = append(failures, fmt.Errorf("delete session: %w", err))
+			continue
+		}
+		deleted++
+	}
+	return deleted, errors.Join(failures...)
+}
+
+type SweepResult struct {
+	Seen, Expired, Orphaned, Candidates, Deleted int
+}
+
+type OrphanCandidates map[string]struct{}
+
+func (g *Graph) SweepSessions(ctx context.Context, now time.Time, previous OrphanCandidates) (SweepResult, OrphanCandidates, error) {
+	p, err := g.platform(ctx)
+	if err != nil {
+		return SweepResult{}, nil, err
+	}
+	sessions, err := p.GetAllSessions(ctx)
+	if err != nil {
+		return SweepResult{}, nil, mapErr(err)
+	}
+	result := SweepResult{Seen: len(sessions)}
+	candidates := OrphanCandidates{}
+	var failures []error
+	for _, n := range sessions {
+		if err := ctx.Err(); err != nil {
+			return result, candidates, errors.Join(errors.Join(failures...), err)
+		}
+		s := n.Spec
+		sessionID := n.Name
+		if s.ExpiresAt >= now.Unix() {
+			if s.TenantID == PlatformTenant {
+				if _, err := g.GetPlatformAdmin(ctx, s.SubjectID); err == nil {
+					continue
+				} else if err != ErrNotFound {
+					failures = append(failures, fmt.Errorf("check platform session subject: %w", err))
+					continue
+				}
+			} else {
+				tenant, err := g.Tenant(ctx, s.TenantID)
+				if err == nil {
+					if _, err := tenant.GetUser(ctx, s.SubjectID); err == nil {
+						continue
+					} else if err != ErrNotFound {
+						failures = append(failures, fmt.Errorf("check tenant session subject: %w", err))
+						continue
+					}
+				} else if err != ErrNotFound {
+					failures = append(failures, fmt.Errorf("check tenant session: %w", err))
+					continue
+				}
+			}
+			result.Orphaned++
+			if _, seen := previous[sessionID]; !seen {
+				candidates[sessionID] = struct{}{}
+				result.Candidates++
+				continue
+			}
+		} else {
+			result.Expired++
+		}
+		if err := g.deleteSession(ctx, sessionID); err != nil {
+			failures = append(failures, fmt.Errorf("delete session: %w", err))
+			continue
+		}
+		result.Deleted++
+	}
+	return result, candidates, errors.Join(failures...)
+}
+
+func (g *Graph) deleteSession(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	deleteCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err := g.typed.PlatformLmsV1().Sessions().Delete(deleteCtx, name, metav1.DeleteOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 // ---- email index (resolves tenant from the account) ----
@@ -331,12 +586,36 @@ func (g *Graph) Tenant(ctx context.Context, id string) (*Tenant, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return &Tenant{ID: id, inst: inst}, nil
+	return &Tenant{ID: id, inst: inst, roles: g.typed, versionWriteFault: &g.versionWriteFault}, nil
+}
+
+func (g *Graph) TenantIDs(ctx context.Context) ([]string, error) {
+	items, err := g.c.Directory().ListInstitutions(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.Spec.InstitutionID)
+	}
+	return ids, nil
 }
 
 type Tenant struct {
-	ID   string
-	inst *nx.DirectoryInstitution
+	ID                string
+	inst              *nx.DirectoryInstitution
+	roles             buildclient.Interface
+	versionWriteFault *atomic.Pointer[error]
+}
+
+func (t *Tenant) takeVersionWriteFault() error {
+	if t.versionWriteFault == nil {
+		return nil
+	}
+	if fault := t.versionWriteFault.Swap(nil); fault != nil {
+		return *fault
+	}
+	return nil
 }
 
 func (t *Tenant) Info() Institution {
@@ -360,22 +639,28 @@ const DefaultAdminID = "default-admin"
 // exist. It never overwrites an existing account, so a changed password or a
 // changed environment value does not reset a live admin. Returns true if created.
 func (g *Graph) EnsureDefaultAdmin(ctx context.Context, email, displayName, pwHash string) (bool, error) {
-	if _, err := g.GetPlatformAdmin(ctx, DefaultAdminID); err == nil {
+	return g.EnsureAdmin(ctx, DefaultAdminID, email, displayName, pwHash)
+}
+
+// EnsureAdmin creates a platform admin with the supplied id if it does not exist.
+// It never overwrites an existing account. Returns true if created.
+func (g *Graph) EnsureAdmin(ctx context.Context, id, email, displayName, pwHash string) (bool, error) {
+	if _, err := g.GetPlatformAdmin(ctx, id); err == nil {
 		return false, nil
 	} else if err != ErrNotFound {
 		return false, err
 	}
-	err := g.CreatePlatformAdmin(ctx, PlatformAdmin{ID: DefaultAdminID, Email: email, DisplayName: displayName, Status: "active", PwHash: pwHash})
+	err := g.CreatePlatformAdmin(ctx, PlatformAdmin{ID: id, Email: email, DisplayName: displayName, Status: "active", PwHash: pwHash})
 	if err == ErrExists {
 		return false, nil // another instance created it first
 	}
 	if err != nil {
 		return false, err
 	}
-	if err := g.PutEmail(ctx, email, EmailEntry{TenantID: PlatformTenant, UserID: DefaultAdminID}); err != nil {
-		_ = g.DeletePlatformAdmin(ctx, DefaultAdminID) // created above, so undoing is safe
+	if err := g.PutEmail(ctx, email, EmailEntry{TenantID: PlatformTenant, UserID: id}); err != nil {
+		_ = g.DeletePlatformAdmin(ctx, id) // created above, so undoing is safe
 		if err == ErrExists {
-			return false, fmt.Errorf("default admin email %s is already registered to another account", email)
+			return false, fmt.Errorf("admin email %s is already registered to another account", email)
 		}
 		return false, err
 	}

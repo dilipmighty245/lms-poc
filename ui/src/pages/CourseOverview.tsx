@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CheckCircle2, Clock, FileText, Layers, Link2, PenSquare } from 'lucide-react'
-import { api, type CourseDetail } from '../api'
+import { request } from '../api'
 import { useAuth } from '../auth'
 import { Cover, ErrorBox, Loading } from '../components/ui'
 
@@ -10,9 +10,9 @@ export default function CourseOverview() {
   const nav = useNavigate()
   const qc = useQueryClient()
   const { can } = useAuth()
-  const q = useQuery({ queryKey: ['course', id], queryFn: () => api<CourseDetail>(`/api/courses/${id}`) })
+  const q = useQuery({ queryKey: ['course', id], queryFn: () => request('getCourse', { path: { id: id! } }) })
   const enrol = useMutation({
-    mutationFn: () => api<{ id: string }>(`/api/courses/${id}/enrolments`, { method: 'POST' }),
+    mutationFn: () => request('enrolInCourse', { path: { id: id! } }),
     onSuccess: async r => {
       await qc.invalidateQueries()
       nav(`/learn/${r.id}`)

@@ -37,6 +37,9 @@ func TestMatrix(t *testing.T) {
 		{"author publishes", grantsFor("content_author", "tenant", ""), CoursePublish, Resource{}, true},
 		{"author cannot manage users", grantsFor("content_author", "tenant", ""), UserManage, Resource{}, false},
 		{"admin manages users", grantsFor("institution_admin", "tenant", ""), UserManage, Resource{}, true},
+		{"admin reads own tenant audit", grantsFor("institution_admin", "tenant", ""), AuditRead, Resource{}, true},
+		{"student cannot read audit", grantsFor("student", "tenant", ""), AuditRead, Resource{}, false},
+		{"platform permission is not a tenant permission", grantsFor("institution_admin", "tenant", ""), PlatformAuditRead, Resource{}, false},
 		{"admin cannot write another's progress", grantsFor("institution_admin", "tenant", ""), ProgressWrite, others, false},
 		{"admin cannot provision tenants", grantsFor("institution_admin", "tenant", ""), TenantProvision, Resource{}, false},
 		{"examiner has nothing yet", grantsFor("examiner", "tenant", ""), CourseRead, Resource{}, false},
@@ -60,10 +63,20 @@ func TestPlatformHoldsNoTenantPerms(t *testing.T) {
 	for _, perm := range PlatformPermissions {
 		p.Grants = append(p.Grants, Grant{Perm: perm, ScopeKind: ScopeTenant})
 	}
-	for _, perm := range []string{CourseRead, EnrolmentRead, LessonRead, UserManage} {
+	for _, perm := range []string{CourseRead, EnrolmentRead, LessonRead, UserManage, AuditRead} {
 		if Allow(p, perm, Resource{OwnerID: "p"}) {
 			t.Fatalf("platform principal must not hold %s", perm)
 		}
+	}
+}
+
+func TestAuditPermissionsAreValidAndPlatformScoped(t *testing.T) {
+	if !ValidPermission(AuditRead) || !ValidPermission(PlatformAuditRead) {
+		t.Fatal("audit permissions must be valid")
+	}
+	p := Principal{UserID: "p", Platform: true, Grants: []Grant{{Perm: PlatformAuditRead, ScopeKind: ScopeTenant}}}
+	if !Allow(p, PlatformAuditRead, Resource{}) || Allow(p, AuditRead, Resource{}) {
+		t.Fatal("platform audit permission must be distinct from tenant audit permission")
 	}
 }
 

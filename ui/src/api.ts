@@ -1,5 +1,9 @@
-// All server state goes through here. The access token lives in memory only; the
-// refresh token is an HttpOnly cookie the browser sends to /api/auth.
+import { operations, type OperationTypes } from './generated/operations.gen'
+
+export type {
+  Course, CourseDetail, Dashboard, Draft, Enrolment, Lesson, LessonInput, Me, Module,
+  ModuleInput, Role, RoleBinding, Tenant, User,
+} from './generated'
 
 let accessToken: string | null = null
 let refreshing: Promise<boolean> | null = null
@@ -14,10 +18,22 @@ export function setToken(t: string | null) {
   accessToken = t
 }
 
+async function send(path: string, method: string, options: { body?: unknown; noAuth?: boolean } = {}) {
+  const headers: Record<string, string> = {}
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (accessToken && !options.noAuth) headers.Authorization = `Bearer ${accessToken}`
+  return fetch(path, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  })
+}
+
 export async function refreshSession(): Promise<boolean> {
   refreshing ??= (async () => {
     try {
-      const r = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+      const r = await send('/api/auth/refresh', 'POST', { noAuth: true })
       if (!r.ok) return false
       accessToken = (await r.json()).accessToken
       return true
@@ -30,56 +46,46 @@ export async function refreshSession(): Promise<boolean> {
   return refreshing
 }
 
-type Opts = { method?: string; body?: unknown }
+type OperationName = keyof OperationTypes
+type Data<K extends OperationName> = OperationTypes[K]['data']
+type Field<D, K extends PropertyKey> = K extends keyof D ? D[K] : never
+type FieldArg<D, K extends 'body' | 'path' | 'query'> =
+  [Field<D, K>] extends [never] ? {} : undefined extends Field<D, K>
+    ? { [P in K]?: Exclude<Field<D, K>, undefined> }
+    : { [P in K]: Field<D, K> }
+type RequestOptions<D> = FieldArg<D, 'body'> & FieldArg<D, 'path'> & FieldArg<D, 'query'>
+type RequiredDataKeys<D> = { [K in keyof D]-?: {} extends Pick<D, K> ? never : K }[keyof D]
+type RequestArguments<D> = [RequiredDataKeys<Pick<D, Extract<keyof D, 'body' | 'path' | 'query'>>>] extends [never]
+  ? [options?: RequestOptions<D>]
+  : [options: RequestOptions<D>]
 
-export async function api<T = unknown>(path: string, opts: Opts = {}, retry = true): Promise<T> {
-  const headers: Record<string, string> = {}
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`
-  const r = await fetch(path, {
-    method: opts.method ?? 'GET',
-    headers,
-    credentials: 'same-origin',
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-  })
-  if (r.status === 401 && retry && !path.startsWith('/api/auth/')) {
-    if (await refreshSession()) return api<T>(path, opts, false)
-    window.dispatchEvent(new Event('lms:signed-out'))
+export async function request<K extends OperationName>(
+  operation: K,
+  ...args: RequestArguments<Data<K>>
+): Promise<OperationTypes[K]['response']> {
+  const options = (args[0] ?? {}) as RequestOptions<Data<K>>
+  const endpoint = operations[operation]
+  const pathParams = (options as { path?: Record<string, string | number> }).path ?? {}
+  let path = endpoint.path.replace(/\{([^}]+)\}/g, (_, name: string) => encodeURIComponent(String(pathParams[name])))
+  const query = (options as { query?: Record<string, string | number | boolean | undefined> }).query
+  if (query) {
+    const search = new URLSearchParams()
+    for (const [name, value] of Object.entries(query)) {
+      if (value !== undefined) search.set(name, String(value))
+    }
+    const suffix = search.toString()
+    if (suffix) path += `?${suffix}`
   }
-  if (r.status === 204) return undefined as T
+
+  const body = (options as { body?: unknown }).body
+  let r = await send(path, endpoint.method, { body })
+  if (r.status === 401 && !endpoint.path.startsWith('/api/auth/')) {
+    if (await refreshSession()) r = await send(path, endpoint.method, { body })
+    else window.dispatchEvent(new Event('lms:signed-out'))
+  }
+  if (r.status === 204) return undefined as OperationTypes[K]['response']
   const text = await r.text()
   const data = text ? JSON.parse(text) : undefined
   if (!r.ok) throw new ApiError(r.status, data?.error ?? `Request failed (${r.status})`)
-  return data as T
-}
-
-// ---- types mirroring the API ----
-export type Me = {
-  id: string
-  email: string
-  displayName: string
-  platform: boolean
-  tenant?: { id: string; name: string; slug: string; country: string }
-  permissions: string[]
-  roles: string[]
-}
-export type Course = {
-  id: string; title: string; category: string; summary: string
-  publishedVersion: number; latestVersion: number; modules: number; lessons: number; minutes: number
-}
-export type LessonRow = { id: string; title: string; kind: string; minutes: number; done?: boolean }
-export type ModuleRow = { id: string; title: string; lessons: LessonRow[] }
-export type CourseDetail = {
-  course: Course; outcomes: string[]; modules: ModuleRow[]; version: number; state: string; enrolmentId?: string
-}
-export type Enrolment = {
-  id: string; courseId: string; title: string; category: string; version: number; status: 'active' | 'completed'
-  totalLessons: number; completedLessons: number; progress: number
-  enrolledAt: number; lastActivity: number; nextLessonId?: string; nextLessonTitle?: string
-}
-export type Dashboard = {
-  activeCourses: number; completedCourses: number; averageProgress: number; continueLearning: Enrolment[]
-}
-export type Lesson = {
-  id: string; title: string; kind: 'text' | 'link'; body: string; minutes: number; module: string; done: boolean; nextLessonId?: string
+  return data as OperationTypes[K]['response']
 }

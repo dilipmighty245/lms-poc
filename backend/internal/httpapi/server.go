@@ -11,8 +11,11 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+	"lms-poc/internal/audit"
 	"lms-poc/internal/authn"
 	"lms-poc/internal/authz"
 	"lms-poc/internal/graph"
@@ -30,18 +33,32 @@ type Config struct {
 }
 
 type Server struct {
-	g      *graph.Graph
-	signer *authn.Signer
-	cfg    Config
-	mux    *http.ServeMux
-	routes []RouteInfo
-	limit  *limiter
+	g               *graph.Graph
+	signer          *authn.Signer
+	cfg             Config
+	mux             *http.ServeMux
+	routes          []RouteInfo
+	limit           *limiter
+	store           audit.Store
+	outcomeFailures atomic.Int64
 }
 
-type RouteInfo struct{ Method, Pattern, Policy string }
+type AuditDecl struct {
+	Action  string
+	NoAudit bool
+	Reason  string
+}
 
-func New(g *graph.Graph, signer *authn.Signer, cfg Config) *Server {
-	s := &Server{g: g, signer: signer, cfg: cfg, mux: http.NewServeMux(), limit: newLimiter(20, time.Minute)}
+func audited(action string) AuditDecl { return AuditDecl{Action: action} }
+func noAudit(reason string) AuditDecl { return AuditDecl{NoAudit: true, Reason: reason} }
+
+type RouteInfo struct {
+	Method, Pattern, Policy string
+	Audit                   AuditDecl
+}
+
+func New(g *graph.Graph, signer *authn.Signer, store audit.Store, cfg Config) *Server {
+	s := &Server{g: g, signer: signer, store: store, cfg: cfg, mux: http.NewServeMux(), limit: newLimiter(20, time.Minute)}
 	s.register()
 	return s
 }
@@ -59,30 +76,59 @@ type Call struct {
 	R *http.Request
 	S *Server
 
-	P       authz.Principal
-	T       *graph.Tenant // nil for platform principals and public routes
-	Session string
+	P                                        authz.Principal
+	T                                        *graph.Tenant // nil for platform principals and public routes
+	Session                                  string
+	RequestID                                string
+	IPClass                                  string
+	auditDecl                                AuditDecl
+	intent                                   bool
+	outcome                                  bool
+	operationID                              string
+	auditAction                              string
+	auditChain, auditActorType, auditActorID string
+	objectType, objectID                     string
+	subjectID, roleCode, scopeKind, scopeID  string
 }
 
 type handlerFunc func(c *Call)
 
-func (s *Server) route(method, pattern, policy string, h handlerFunc) {
+func (s *Server) route(method, pattern, policy string, decl AuditDecl, h handlerFunc) {
 	if policy == "" {
 		panic("route " + method + " " + pattern + " has no policy")
 	}
-	s.routes = append(s.routes, RouteInfo{method, pattern, policy})
+	if (decl.Action == "") == !decl.NoAudit || (decl.Action != "" && !audit.ValidAction(decl.Action)) {
+		panic("route " + method + " " + pattern + " has invalid audit declaration")
+	}
+	s.routes = append(s.routes, RouteInfo{method, pattern, policy, decl})
 	s.mux.HandleFunc(method+" "+pattern, func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		c := &Call{W: w, R: r, S: s}
+		c := &Call{W: w, R: r, S: s, RequestID: uuid.NewString(), IPClass: ipClass(r.RemoteAddr)}
+		defer func() {
+			if v := recover(); v != nil {
+				if c.intent {
+					c.Unknown()
+				}
+				slog.Error("panic", "path", r.URL.Path, "panic", v)
+				http.Error(w, `{"error":"internal error"}`, http.StatusInternalServerError)
+			}
+			if c.intent && !c.outcome {
+				c.Unknown()
+			}
+		}()
 		if policy != Public {
 			if !s.authenticate(c) {
+				// 401 writes nothing: anonymous traffic must not append to the platform chain.
 				return
 			}
 			if policy != Authenticated && !hasAny(c.P, policy) {
+				c.auditDecl = decl
+				c.AuditDenied("permission_denied")
 				c.Fail(http.StatusForbidden, "forbidden")
 				return
 			}
 		}
+		c.auditDecl = decl
 		h(c)
 	})
 }
@@ -132,11 +178,211 @@ func (c *Call) Allow(perm string, res authz.Resource) bool {
 	return false
 }
 
-// Audit records a mutating action. NOTE: structured log only for now; the
-// durable append-only store is decision D1 in the plan.
-func (c *Call) Audit(action, target string) {
-	slog.Info("audit", "actor", c.P.UserID, "tenant", c.P.TenantID, "action", action, "target", target,
-		"ip", clientIP(c.R))
+func ipClass(remote string) string {
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil {
+		return "unknown"
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return "unknown"
+	}
+	if ip.IsLoopback() {
+		return "loopback"
+	}
+	if ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return "private"
+	}
+	return "public"
+}
+
+func (s *Server) AuditOutcomeFailures() int64 { return s.outcomeFailures.Load() }
+
+func (c *Call) BeginAudit(objectType, objectID string) bool {
+	return c.BeginAuditAs(c.auditDecl.Action, objectType, objectID, "", "", "")
+}
+
+// BeginAuditAs records an operation for an explicitly verified identity without
+// changing the request principal. Empty attribution fields use the request identity.
+func (c *Call) BeginAuditAs(action, objectType, objectID, actorType, actorID, chainID string) bool {
+	if c.auditDecl.Action == "" {
+		slog.Error("BeginAudit called on a NoAudit route")
+		c.Fail(http.StatusInternalServerError, "internal error")
+		return false
+	}
+	if objectType == "" {
+		objectType = auditObjectType(c.auditDecl.Action)
+	}
+	if objectType == "" {
+		c.Fail(http.StatusInternalServerError, "internal error")
+		return false
+	}
+	if !audit.ValidAction(action) {
+		c.Fail(http.StatusInternalServerError, "internal error")
+		return false
+	}
+	if chainID == "" {
+		chainID, actorType = audit.PlatformChain, "anonymous"
+		if c.P.UserID != "" {
+			actorType, actorID = "user", c.P.UserID
+			if c.P.TenantID != "" {
+				chainID = c.P.TenantID
+			}
+		}
+	}
+	c.operationID = uuid.NewString()
+	c.intent, c.outcome = false, false
+	c.auditAction = action
+	c.auditChain, c.auditActorType, c.auditActorID = chainID, actorType, actorID
+	c.objectType, c.objectID = objectType, objectID
+	if err := c.appendAudit("intent", nil, "none"); err != nil {
+		slog.Error("audit intent append failed", "action", action)
+		c.Fail(http.StatusServiceUnavailable, "audit unavailable")
+		return false
+	}
+	c.intent = true
+	return true
+}
+
+func (c *Call) SetAuditObject(objectType, objectID string) {
+	c.objectType, c.objectID = objectType, objectID
+}
+func (c *Call) SetAuditRole(subjectID, roleCode, scopeKind, scopeID string) {
+	c.subjectID, c.roleCode, c.scopeKind, c.scopeID = subjectID, roleCode, scopeKind, scopeID
+}
+func (c *Call) Succeeded()           { c.report("success") }
+func (c *Call) Denied(reason string) { c.report("denied:" + reason) }
+func (c *Call) Failed(reason string) { c.report("error:" + reason) }
+func (c *Call) Partial()             { c.report("partial") }
+func (c *Call) Unknown()             { c.report("unknown") }
+func (c *Call) NoOp()                { c.report("no_op") }
+
+func outcomeMapping(report string) [2]string {
+	switch report {
+	case "success":
+		return [2]string{"success", "none"}
+	case "partial":
+		return [2]string{"partial", "partial_write"}
+	case "unknown":
+		return [2]string{"unknown", "unknown_state"}
+	case "no_op":
+		return [2]string{"no_op", "none"}
+	default:
+		parts := strings.SplitN(report, ":", 2)
+		if len(parts) == 2 {
+			return [2]string{parts[0], parts[1]}
+		}
+		return [2]string{"unknown", "unknown_state"}
+	}
+}
+
+func (c *Call) report(report string) {
+	if !c.intent || c.outcome {
+		return
+	}
+	mapping := outcomeMapping(report)
+	result, reason := mapping[0], mapping[1]
+	c.outcome = true
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.R.Context()), 5*time.Second)
+	defer cancel()
+	if err := c.appendAuditContext(ctx, "outcome", &result, reason); err != nil {
+		c.S.outcomeFailures.Add(1)
+		slog.Error("audit outcome append failed", "action", c.auditDecl.Action, "result", result)
+	}
+}
+
+func (c *Call) AuditDenied(reason string) {
+	if c.auditDecl.Action == "" {
+		return
+	}
+	if c.objectType == "" {
+		c.objectType = auditObjectType(c.auditDecl.Action)
+	}
+	if c.objectType == "" {
+		slog.Error("audit denial has no object type", "action", c.auditDecl.Action)
+		return
+	}
+	c.operationID = uuid.NewString()
+	result := "denied"
+	if err := c.appendAudit("outcome", &result, reason); err != nil {
+		slog.Error("audit denial append failed", "action", c.auditDecl.Action)
+	}
+}
+
+func auditObjectType(action string) string {
+	switch action {
+	case "auth.attempt", "auth.login", "auth.refresh", "auth.logout":
+		return "session"
+	case "platform.bootstrap", "admin.seed":
+		return "platform"
+	case "tenant.provision", "tenant.list", "tenant.delete":
+		return "tenant"
+	case "user.list", "user.create":
+		return "user"
+	case "role.assign", "role.remove":
+		return "role_binding"
+	case "course.create", "course.edit", "course.publish":
+		return "course"
+	case "enrolment.create", "enrolment.read":
+		return "enrolment"
+	case "lesson.read", "progress.complete":
+		return "lesson"
+	case "audit.read", "audit.verify":
+		return "audit_chain"
+	default:
+		return ""
+	}
+}
+
+func (c *Call) appendAudit(phase string, result *string, reason string) error {
+	return c.appendAuditContext(c.R.Context(), phase, result, reason)
+}
+func (c *Call) appendAuditContext(ctx context.Context, phase string, result *string, reason string) error {
+	if c.S.store == nil {
+		return audit.ErrUnavailable
+	}
+	chain, actorType, actorID := audit.PlatformChain, "anonymous", (*string)(nil)
+	var tenantID *string
+	if c.auditAction != "" {
+		chain = c.auditChain
+		actorType = c.auditActorType
+		if c.auditActorID != "" {
+			actorID = &c.auditActorID
+		}
+		if actorType == "user" && chain != audit.PlatformChain {
+			tenantID = &chain
+		}
+	} else if c.P.UserID != "" {
+		actorType, actorID = "user", &c.P.UserID
+		if c.P.TenantID != "" {
+			chain, tenantID = c.P.TenantID, &c.P.TenantID
+		}
+	}
+	action := c.auditDecl.Action
+	if c.auditAction != "" {
+		action = c.auditAction
+	}
+	_, err := c.S.store.Append(ctx, audit.Event{OperationID: c.operationID, Phase: phase, ChainID: chain, TenantID: tenantID, ActorType: actorType, ActorID: actorID, Action: action, ObjectType: c.objectType, ObjectID: optional(c.objectID), SubjectID: optional(c.subjectID), RoleCode: optional(c.roleCode), ScopeKind: optional(c.scopeKind), ScopeID: optional(c.scopeID), Result: result, ReasonCode: reason, RequestID: c.RequestID, IPClass: c.IPClass})
+	return err
+}
+func optional(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func reportWriteError(c *Call, err error) {
+	var partial *graph.PartialWriteError
+	var ambiguous *graph.AmbiguousWriteError
+	switch {
+	case errors.As(err, &partial):
+		c.Partial()
+	case errors.As(err, &ambiguous):
+		c.Unknown()
+	default:
+		c.Failed("internal_error")
+	}
 }
 
 // NotFoundOr maps graph errors to HTTP responses.

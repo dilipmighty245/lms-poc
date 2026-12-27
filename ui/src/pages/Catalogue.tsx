@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Clock, Layers, Search } from 'lucide-react'
-import { api, type Course } from '../api'
+import { request } from '../api'
 import { Cover, Empty, ErrorBox, Loading, PageHeader } from '../components/ui'
 
 export default function Catalogue() {
@@ -10,7 +10,7 @@ export default function Catalogue() {
   const [cat, setCat] = useState('')
   const query = useQuery({
     queryKey: ['courses', q, cat],
-    queryFn: () => api<{ courses: Course[]; categories: string[] }>(`/api/courses?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}`),
+    queryFn: () => request('listCourses', { query: { q, category: cat } }),
     placeholderData: prev => prev,
   })
   const cats = query.data?.categories ?? []

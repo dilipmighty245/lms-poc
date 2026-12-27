@@ -1,24 +1,23 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api'
+import { request, type Tenant } from '../api'
 import { Empty, ErrorBox, Loading, PageHeader } from '../components/ui'
 
-type T = { id: string; name: string; slug: string; country: string; status: string }
 const empty = { name: '', slug: '', country: '', adminName: '', adminEmail: '', adminPassword: '' }
 
 export default function Tenants() {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['tenants'], queryFn: () => api<T[]>('/api/platform/tenants') })
+  const q = useQuery({ queryKey: ['tenants'], queryFn: () => request('listTenants') })
   const [f, setF] = useState(empty)
   const create = useMutation({
-    mutationFn: () => api('/api/platform/tenants', { method: 'POST', body: f }),
+    mutationFn: () => request('provisionTenant', { body: { Name: f.name, Slug: f.slug, Country: f.country, AdminName: f.adminName, AdminEmail: f.adminEmail, AdminPassword: f.adminPassword } }),
     onSuccess: () => { setF(empty); qc.invalidateQueries({ queryKey: ['tenants'] }) },
   })
   const submit = (e: FormEvent) => { e.preventDefault(); create.mutate() }
-  const [target, setTarget] = useState<T | null>(null)
+  const [target, setTarget] = useState<Tenant | null>(null)
   const [confirm, setConfirm] = useState('')
   const del = useMutation({
-    mutationFn: (t: T) => api(`/api/platform/tenants/${t.id}`, { method: 'DELETE', body: { confirmSlug: confirm } }),
+    mutationFn: (t: Tenant) => request('deleteTenant', { path: { id: t.id }, body: { confirmSlug: confirm } }),
     onSuccess: () => { setTarget(null); setConfirm(''); qc.invalidateQueries({ queryKey: ['tenants'] }) },
   })
   const field = (k: keyof typeof empty, label: string, type = 'text') => (

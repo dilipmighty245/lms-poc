@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { api, type Enrolment } from '../api'
+import { request } from '../api'
 import { Empty, ErrorBox, Loading, PageHeader, ProgressBar, ago } from '../components/ui'
 
 const tabs = [['all', 'All'], ['active', 'In progress'], ['completed', 'Completed']] as const
 
 export default function MyLearning() {
   const [tab, setTab] = useState<(typeof tabs)[number][0]>('all')
-  const q = useQuery({ queryKey: ['enrolments'], queryFn: () => api<Enrolment[]>('/api/me/enrolments') })
+  const q = useQuery({ queryKey: ['enrolments'], queryFn: () => request('getMyEnrolments') })
   const rows = (q.data ?? []).filter(e => tab === 'all' || e.status === tab)
 
   return (

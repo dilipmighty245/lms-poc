@@ -32,6 +32,12 @@ say "Backend: build"
 make -s -C "$BACK" build .env
 KUBECONFIG_PATH="$BACK/.kubeconfig"
 
+say "Audit ledger: PostgreSQL"
+"$ROOT/scripts/postgres.sh" env
+"$ROOT/scripts/postgres.sh" up
+make -s -C "$BACK" audit-migrate
+make -s -C "$BACK" rbac-migrate
+
 if [ ! -d "$UI/node_modules" ]; then
   say "UI: npm install"
   (cd "$UI" && npm install --no-audit --no-fund >/dev/null)
@@ -51,7 +57,7 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 say "Backend: start"
-(cd "$BACK" && set -a && . ./.env && set +a && LMS_ADDR="$API_ADDR" exec ./bin/api) >"$RUN/api.log" 2>&1 &
+(cd "$BACK" && set -a && . ./.env && set +a && LMS_ADDR="$API_ADDR" exec env -u LMS_AUDIT_MIGRATE_DSN -u LMS_AUDIT_OWNER_PASSWORD -u LMS_AUDIT_RUNTIME_PASSWORD ./bin/api) >"$RUN/api.log" 2>&1 &
 API_PID=$!
 PIDS+=("$API_PID")
 echo "$API_PID" >"$RUN/api.pid"
@@ -86,6 +92,7 @@ cat <<BANNER
   │    current user     GET  http://$API_ADDR/api/me
   │    courses          GET  http://$API_ADDR/api/courses
   │  Nexus graph (k8s)  $K8S_SERVER   (kubeconfig: backend/.kubeconfig)
+  │  Audit ledger (pg)  127.0.0.1:54329  container lms-postgres  (kept by 'make stop')
   │  Logs               .run/api.log   .run/ui.log
   │  Default admin      ${ADMIN_EMAIL:-not configured}   (platform admin; password: LMS_DEFAULT_ADMIN_PASSWORD in backend/.env)
   │

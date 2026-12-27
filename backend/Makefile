@@ -1,4 +1,4 @@
-.PHONY: datamodel-build cluster crds build test run demo
+.PHONY: datamodel-build cluster crds build test test-integration run demo audit-migrate audit-verify rbac-migrate
 
 KIND_CLUSTER ?= lms
 
@@ -15,18 +15,35 @@ crds: cluster
 build:
 	go build -o bin/api ./cmd/api
 	go build -o bin/demo ./cmd/demo
+	go build -o bin/audit-migrate ./cmd/audit-migrate
+
+audit-migrate:
+	set -a; . "$(or $(LMS_ENV_FILE),.env)"; set +a; go run ./cmd/audit-migrate
+
+audit-verify:
+	set -a; . "$(or $(LMS_ENV_FILE),.env)"; set +a; go run ./cmd/audit-verify
+
+rbac-migrate:
+	set -a; . ./.env; set +a; go run ./cmd/rbac-migrate
 
 test:
 	go test ./internal/...
 
+INTEGRATION_PACKAGES ?= ./internal/... ./cmd/...
+test-integration:
+	@test -f .env || { echo "backend/.env is required for integration tests" >&2; exit 1; }
+	set -a; . ./.env; set +a; go test -tags integration -race -count=1 $(INTEGRATION_PACKAGES)
+
 # Secrets live in .env (gitignored): LMS_SIGNING_KEY, LMS_BOOTSTRAP_TOKEN, KUBECONFIG,
-# LMS_DEFAULT_ADMIN_* (the default platform admin, seeded at API startup).
+# LMS_DEFAULT_ADMIN_* (the default platform admin, seeded at API startup), and the audit ledger
+# settings LMS_AUDIT_* (appended by scripts/postgres.sh env).
 .env:
 	printf 'LMS_SIGNING_KEY=%s\nLMS_BOOTSTRAP_TOKEN=%s\nLMS_COOKIE_SECURE=false\nKUBECONFIG=%s/.kubeconfig\nLMS_DEFAULT_ADMIN_EMAIL=admin@saurient.com\nLMS_DEFAULT_ADMIN_NAME="Santosh Samudrala"\nLMS_DEFAULT_ADMIN_PASSWORD=%s\n' \
 		"$$(go run ./cmd/api keygen)" "$$(openssl rand -hex 16)" "$$(pwd)" "$$(openssl rand -hex 12)" > .env && chmod 600 .env
+	../scripts/postgres.sh env
 
 run: build .env
-	set -a; . ./.env; set +a; ./bin/api
+	set -a; . ./.env; set +a; env -u LMS_AUDIT_MIGRATE_DSN -u LMS_AUDIT_OWNER_PASSWORD -u LMS_AUDIT_RUNTIME_PASSWORD ./bin/api
 
 demo: build
 	set -a; . ./.env; set +a; ./bin/demo

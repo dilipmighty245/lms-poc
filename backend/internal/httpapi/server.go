@@ -33,6 +33,8 @@ type Config struct {
 }
 
 type Server struct {
+	// Serialize credential checks/issuance with password changes and refreshes.
+	credentialMu    sync.Mutex
 	g               *graph.Graph
 	signer          *authn.Signer
 	cfg             Config
@@ -78,6 +80,7 @@ type Call struct {
 
 	P                                        authz.Principal
 	T                                        *graph.Tenant // nil for platform principals and public routes
+	MustChangePassword                       bool
 	Session                                  string
 	RequestID                                string
 	IPClass                                  string
@@ -119,6 +122,12 @@ func (s *Server) route(method, pattern, policy string, decl AuditDecl, h handler
 		if policy != Public {
 			if !s.authenticate(c) {
 				// 401 writes nothing: anonymous traffic must not append to the platform chain.
+				return
+			}
+			if c.MustChangePassword && pattern != "/api/me" && pattern != "/api/auth/password/change" && pattern != "/api/auth/logout" && pattern != "/api/auth/refresh" {
+				c.auditDecl = decl
+				c.AuditDenied("permission_denied")
+				c.JSON(http.StatusForbidden, map[string]string{"error": "password change required", "code": "password_change_required"})
 				return
 			}
 			if policy != Authenticated && !hasAny(c.P, policy) {
@@ -311,7 +320,7 @@ func (c *Call) AuditDenied(reason string) {
 
 func auditObjectType(action string) string {
 	switch action {
-	case "auth.attempt", "auth.login", "auth.refresh", "auth.logout":
+	case "auth.attempt", "auth.login", "auth.refresh", "auth.logout", "auth.password.change":
 		return "session"
 	case "platform.bootstrap", "admin.seed":
 		return "platform"
@@ -497,6 +506,7 @@ func (s *Server) authenticate(c *Call) bool {
 			return false
 		}
 		c.P = authz.Principal{UserID: a.ID, Platform: true}
+		c.MustChangePassword = a.MustChangePassword
 		for _, p := range authz.PlatformPermissions {
 			c.P.Grants = append(c.P.Grants, authz.Grant{Perm: p, ScopeKind: authz.ScopeTenant})
 		}

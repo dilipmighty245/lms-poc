@@ -33,6 +33,7 @@ func (s *Server) register() {
 
 	s.route("POST", "/api/auth/login", Public, audited("auth.attempt"), s.login)
 	s.route("POST", "/api/auth/refresh", Public, audited("auth.attempt"), s.refresh)
+	s.route("POST", "/api/auth/password/change", Authenticated, audited("auth.password.change"), s.changePassword)
 	s.route("POST", "/api/auth/logout", Authenticated, audited("auth.logout"), s.logout)
 	s.route("POST", "/api/platform/bootstrap", Public, audited("auth.attempt"), s.bootstrap)
 
@@ -122,6 +123,8 @@ func (s *Server) login(c *Call) {
 		return
 	}
 	ctx := c.R.Context()
+	s.credentialMu.Lock()
+	defer s.credentialMu.Unlock()
 	entry, err := s.g.LookupEmail(ctx, email)
 	if err != nil {
 		authn.DummyVerify(in.Password)
@@ -224,6 +227,8 @@ func (s *Server) login(c *Call) {
 // refresh rotates the refresh token. Presenting an old token revokes the session
 // (reuse detection).
 func (s *Server) refresh(c *Call) {
+	s.credentialMu.Lock()
+	defer s.credentialMu.Unlock()
 	if !c.BeginAuditAs("auth.attempt", "session", "", "anonymous", "", audit.PlatformChain) {
 		return
 	}
@@ -366,13 +371,14 @@ func (s *Server) bootstrap(c *Call) {
 }
 
 type meResp struct {
-	ID          string   `json:"id"`
-	Email       string   `json:"email"`
-	DisplayName string   `json:"displayName"`
-	Platform    bool     `json:"platform"`
-	Tenant      *tenantR `json:"tenant,omitempty"`
-	Permissions []string `json:"permissions"`
-	Roles       []string `json:"roles"`
+	MustChangePassword bool     `json:"mustChangePassword"`
+	ID                 string   `json:"id"`
+	Email              string   `json:"email"`
+	DisplayName        string   `json:"displayName"`
+	Platform           bool     `json:"platform"`
+	Tenant             *tenantR `json:"tenant,omitempty"`
+	Permissions        []string `json:"permissions"`
+	Roles              []string `json:"roles"`
 }
 type tenantR struct {
 	ID      string `json:"id"`
@@ -390,7 +396,7 @@ func (s *Server) me(c *Call) {
 			c.NotFoundOr(err)
 			return
 		}
-		out.Email, out.DisplayName = a.Email, a.DisplayName
+		out.Email, out.DisplayName, out.MustChangePassword = a.Email, a.DisplayName, a.MustChangePassword
 		c.JSON(http.StatusOK, out)
 		return
 	}

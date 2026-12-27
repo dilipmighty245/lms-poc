@@ -105,7 +105,7 @@ func ValidAction(action string) bool {
 
 // Actions returns the audit action allow-list.
 func Actions() []string {
-	return []string{"auth.attempt", "auth.login", "auth.refresh", "auth.logout", "platform.bootstrap", "admin.seed", "tenant.provision", "tenant.list", "tenant.delete", "user.list", "user.create", "role.assign", "role.remove", "course.create", "course.edit", "course.publish", "enrolment.create", "enrolment.read", "lesson.read", "progress.complete", "audit.read", "audit.verify"}
+	return []string{"auth.attempt", "auth.login", "auth.refresh", "auth.logout", "auth.password.change", "platform.bootstrap", "admin.seed", "tenant.provision", "tenant.list", "tenant.delete", "user.list", "user.create", "role.assign", "role.remove", "course.create", "course.edit", "course.publish", "enrolment.create", "enrolment.read", "lesson.read", "progress.complete", "audit.read", "audit.verify"}
 }
 
 func Validate(e Event) error {

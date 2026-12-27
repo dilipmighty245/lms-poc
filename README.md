@@ -17,7 +17,7 @@ Prerequisites: Go 1.27+, Node 20+, Docker (running), `kind`, `kubectl`, and the 
 make dev        # from the repo root: graph + API + UI together, prints all endpoints
 ```
 
-`make dev` starts the Nexus kind cluster and CRDs, starts the audit PostgreSQL container (`lms-postgres`), builds and starts the API (`127.0.0.1:8090`) and the UI (`localhost:5180`), waits until both are healthy, prints the endpoints, and follows both logs. Ctrl-C stops only what it started.
+`make dev` starts the Nexus kind cluster and CRDs, starts the audit PostgreSQL container (`lms-postgres`), builds and starts the API (`127.0.0.1:8090`) and the UI (`localhost:5180`), waits until both are healthy, prints the endpoints, and follows both logs. Ctrl-C stops only what it started. Set `LMS_RUN_DIR` to a separate directory when running a concurrent test stack; pass the same value to `make stop` to target its PID files.
 
 On first run, in another shell:
 
@@ -50,6 +50,8 @@ Backend-only targets live in [backend/Makefile](backend/Makefile): `datamodel-bu
 | `author@`, `teacher@`, `student1@`, `student2@northfield.example` | Content author, teacher, learners | Created by `make demo`. |
 
 All `make demo` accounts share the password printed by `make demo` and saved to `backend/.demo-password`.
+
+A newly created environment-seeded default admin must change its password before using the platform. `/api/me` returns `mustChangePassword`; while true, the API allows only identity lookup, password change, logout and refresh. `POST /api/auth/password/change` verifies the current password, enforces the password policy, rejects reuse and revokes every other session. Incorrect current passwords count toward the login lockout, and the endpoint shares login rate limits. Existing admins are never overwritten or retroactively flagged; bootstrap and provisioned admins are not flagged.
 
 A platform admin cannot see an institution's people or learner data (by design). To manage people, sign in as an institution admin.
 
@@ -104,7 +106,7 @@ WHERE i.phase = 'intent' AND NOT EXISTS (
 ## Testing
 
 - **Backend:** `make test` runs unit tests. `make test-integration` runs the integration suite against a real graph when `KUBECONFIG` points at a cluster with the CRDs and a clean platform. Root `make check-api` validates generated API output, `make typecheck-ui` runs TypeScript build checking, `make check` runs both, and `make check-dev-postgres` validates ledger persistence across container restart and migration.
-- **End to end:** `make e2e` (with `make dev` running). Fixtures are created through the public API, a fresh tenant per run, and removed in teardown. It signs in as the platform admin from `backend/.demo-password` or `E2E_PLATFORM_EMAIL` / `E2E_PLATFORM_PASSWORD`, so run `make demo` once first.
+- **End to end:** `make e2e` (with `make dev` running). A fresh tenant and its users/content are created through the public API and removed in teardown. An integration-only graph helper creates throwaway platform admins (including a flagged admin for password-change coverage) and removes them and their sessions afterwards; it uses `backend/.kubeconfig` or `KUBECONFIG`. `E2E_PLATFORM_PASSWORD`, or the first line of `backend/.demo-password` with `make e2e`, supplies the fixture platform password when available; otherwise the helper generates one. Existing platform accounts are not used.
 
 ## Notes
 

@@ -51,8 +51,21 @@ func TestSeedAdminAudit(t *testing.T) {
 	if err := seedAdmin(ctx, g, store, id, email, "Seed Integration", "Seed-test-password-742!"); err != nil {
 		t.Fatal(err)
 	}
+	seeded, err := g.GetPlatformAdmin(ctx, id)
+	if err != nil || !seeded.MustChangePassword {
+		t.Fatal("new environment-seeded admin must change its password")
+	}
+	seeded.MustChangePassword = false
+	if err := g.UpdatePlatformAdmin(ctx, *seeded); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := seedAdmin(ctx, g, store, id, email, "Seed Integration", "Seed-test-password-742!"); err != nil {
 		t.Fatal(err)
+	}
+	unchanged, err := g.GetPlatformAdmin(ctx, id)
+	if err != nil || unchanged.MustChangePassword || unchanged.PwHash != seeded.PwHash {
+		t.Fatal("existing seed was overwritten")
 	}
 	after, _, err := store.List(ctx, audit.PlatformChain, audit.Filter{Action: "admin.seed", Limit: 5000})
 	if err != nil {

@@ -212,6 +212,7 @@ func (g *Graph) directory(ctx context.Context) (*nx.DirectoryDirectory, error) {
 // ---- platform principals and sessions ----
 
 type PlatformAdmin struct {
+	MustChangePassword                     bool
 	ID, Email, DisplayName, Status, PwHash string
 	Failed                                 int
 	LockedUntil                            int64
@@ -228,7 +229,7 @@ func (g *Graph) CreatePlatformAdmin(ctx context.Context, a PlatformAdmin) error 
 	}
 	n, err := p.AddAdmins(ctx, &platv1.PlatformAdmin{ObjectMeta: meta(a.ID), Spec: platv1.PlatformAdminSpec{
 		Email: a.Email, DisplayName: a.DisplayName, Status: a.Status, PwHash: a.PwHash,
-		Failed: a.Failed, LockedUntil: a.LockedUntil}})
+		Failed: a.Failed, LockedUntil: a.LockedUntil, MustChangePassword: a.MustChangePassword}})
 	if err != nil {
 		return mapErr(err)
 	}
@@ -264,7 +265,7 @@ func (g *Graph) GetPlatformAdmin(ctx context.Context, id string) (*PlatformAdmin
 	}
 	s := n.Spec
 	return &PlatformAdmin{ID: id, Email: s.Email, DisplayName: s.DisplayName, Status: s.Status, PwHash: s.PwHash,
-		Failed: s.Failed, LockedUntil: s.LockedUntil}, nil
+		Failed: s.Failed, LockedUntil: s.LockedUntil, MustChangePassword: s.MustChangePassword}, nil
 }
 
 func (g *Graph) UpdatePlatformAdmin(ctx context.Context, a PlatformAdmin) error {
@@ -278,17 +279,19 @@ func (g *Graph) UpdatePlatformAdmin(ctx context.Context, a PlatformAdmin) error 
 	}
 	patch, err := json.Marshal(struct {
 		Spec struct {
-			Status      string `json:"status"`
-			PwHash      string `json:"pwHash"`
-			Failed      int    `json:"failed"`
-			LockedUntil int64  `json:"lockedUntil"`
+			Status             string `json:"status"`
+			PwHash             string `json:"pwHash"`
+			Failed             int    `json:"failed"`
+			LockedUntil        int64  `json:"lockedUntil"`
+			MustChangePassword bool   `json:"mustChangePassword"`
 		} `json:"spec"`
 	}{Spec: struct {
-		Status      string `json:"status"`
-		PwHash      string `json:"pwHash"`
-		Failed      int    `json:"failed"`
-		LockedUntil int64  `json:"lockedUntil"`
-	}{a.Status, a.PwHash, a.Failed, a.LockedUntil}})
+		Status             string `json:"status"`
+		PwHash             string `json:"pwHash"`
+		Failed             int    `json:"failed"`
+		LockedUntil        int64  `json:"lockedUntil"`
+		MustChangePassword bool   `json:"mustChangePassword"`
+	}{a.Status, a.PwHash, a.Failed, a.LockedUntil, a.MustChangePassword}})
 	if err != nil {
 		return err
 	}
@@ -300,7 +303,7 @@ func (g *Graph) UpdatePlatformAdmin(ctx context.Context, a PlatformAdmin) error 
 	}
 	waitForCachedUpdate(updateCtx, func() bool {
 		cached, getErr := g.GetPlatformAdmin(updateCtx, a.ID)
-		return getErr == nil && cached.Status == a.Status && cached.PwHash == a.PwHash && cached.Failed == a.Failed && cached.LockedUntil == a.LockedUntil
+		return getErr == nil && cached.Status == a.Status && cached.PwHash == a.PwHash && cached.Failed == a.Failed && cached.LockedUntil == a.LockedUntil && cached.MustChangePassword == a.MustChangePassword
 	})
 	return nil
 }
@@ -432,6 +435,12 @@ type SweepResult struct {
 type OrphanCandidates map[string]struct{}
 
 func (g *Graph) SweepSessions(ctx context.Context, now time.Time, previous OrphanCandidates) (SweepResult, OrphanCandidates, error) {
+	return g.sweepSessions(ctx, now, previous, nil)
+}
+
+// The internal selector lets real-cluster tests exercise sweeps on only their
+// own fixtures. Production sweeps always use the public, unfiltered entry point.
+func (g *Graph) sweepSessions(ctx context.Context, now time.Time, previous OrphanCandidates, include func(subject, tenant string) bool) (SweepResult, OrphanCandidates, error) {
 	p, err := g.platform(ctx)
 	if err != nil {
 		return SweepResult{}, nil, err
@@ -440,10 +449,14 @@ func (g *Graph) SweepSessions(ctx context.Context, now time.Time, previous Orpha
 	if err != nil {
 		return SweepResult{}, nil, mapErr(err)
 	}
-	result := SweepResult{Seen: len(sessions)}
+	result := SweepResult{}
 	candidates := OrphanCandidates{}
 	var failures []error
 	for _, n := range sessions {
+		if include != nil && !include(n.Spec.SubjectID, n.Spec.TenantID) {
+			continue
+		}
+		result.Seen++
 		if err := ctx.Err(); err != nil {
 			return result, candidates, errors.Join(errors.Join(failures...), err)
 		}
@@ -642,18 +655,18 @@ const DefaultAdminID = "default-admin"
 // exist. It never overwrites an existing account, so a changed password or a
 // changed environment value does not reset a live admin. Returns true if created.
 func (g *Graph) EnsureDefaultAdmin(ctx context.Context, email, displayName, pwHash string) (bool, error) {
-	return g.EnsureAdmin(ctx, DefaultAdminID, email, displayName, pwHash)
+	return g.EnsureSeededAdmin(ctx, DefaultAdminID, email, displayName, pwHash)
 }
 
-// EnsureAdmin creates a platform admin with the supplied id if it does not exist.
+// EnsureSeededAdmin is the environment-seeding path; new admins must change their password.
 // It never overwrites an existing account. Returns true if created.
-func (g *Graph) EnsureAdmin(ctx context.Context, id, email, displayName, pwHash string) (bool, error) {
+func (g *Graph) EnsureSeededAdmin(ctx context.Context, id, email, displayName, pwHash string) (bool, error) {
 	if _, err := g.GetPlatformAdmin(ctx, id); err == nil {
 		return false, nil
 	} else if err != ErrNotFound {
 		return false, err
 	}
-	err := g.CreatePlatformAdmin(ctx, PlatformAdmin{ID: id, Email: email, DisplayName: displayName, Status: "active", PwHash: pwHash})
+	err := g.CreatePlatformAdmin(ctx, PlatformAdmin{ID: id, Email: email, DisplayName: displayName, Status: "active", PwHash: pwHash, MustChangePassword: true})
 	if err == ErrExists {
 		return false, nil // another instance created it first
 	}

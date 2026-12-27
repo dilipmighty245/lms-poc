@@ -6,6 +6,7 @@ export type ClientOptions = {
 
 export type Error = {
     error: string;
+    code?: 'password_change_required';
 };
 
 export type Id = {
@@ -16,6 +17,11 @@ export type Id = {
 export type Version = {
     id: string;
     version: number;
+};
+
+export type ChangePasswordRequest = {
+    currentPassword: string;
+    newPassword: string;
 };
 
 export type LoginRequest = {
@@ -40,6 +46,7 @@ export type Me = {
     email: string;
     displayName: string;
     platform: boolean;
+    mustChangePassword: boolean;
     tenant?: TenantIdentity | null;
     permissions: Array<string>;
     roles: Array<string>;
@@ -387,6 +394,47 @@ export type LogoutResponses = {
 
 export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
 
+export type ChangePasswordData = {
+    body: ChangePasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/password/change';
+};
+
+export type ChangePasswordErrors = {
+    /**
+     * Error
+     */
+    400: Error;
+    /**
+     * Error
+     */
+    401: Error;
+    /**
+     * Error
+     */
+    429: Error;
+    /**
+     * Error
+     */
+    500: Error;
+    /**
+     * Error
+     */
+    503: Error;
+};
+
+export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
+
+export type ChangePasswordResponses = {
+    /**
+     * Password changed; current session retained
+     */
+    204: void;
+};
+
+export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
 export type BootstrapPlatformData = {
     body: BootstrapRequest;
     path?: never;
@@ -469,6 +517,10 @@ export type GetDashboardErrors = {
      * Error
      */
     401: Error;
+    /**
+     * Error
+     */
+    403: Error;
     /**
      * Error
      */

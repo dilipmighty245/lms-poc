@@ -5,6 +5,7 @@ info:
   description: >-
     Refresh tokens use the lms_refresh cookie with HttpOnly and SameSite=Strict.
     Secure is enabled outside local HTTP development.
+    Authenticated users with mustChangePassword are restricted to getMe, changePassword, logout and refreshSession. Other protected operations return 403 with code password_change_required.
 servers:
   - url: /
 paths:
@@ -52,6 +53,22 @@ paths:
         '204': {description: Session revoked}
         '401': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /api/auth/password/change:
+    post:
+      operationId: changePassword
+      tags: [auth]
+      x-permission: authenticated
+      x-audit: auth.password.change
+      security: [{bearerAuth: []}]
+      description: Verifies the current password, rotates it and revokes all other sessions. Available while a password change is required; wrong current passwords count toward account lockout. Rate limited like login.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePasswordRequest'}}}}
+      responses:
+        '204': {description: Password changed; current session retained}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /api/platform/bootstrap:
     post:
       operationId: bootstrapPlatform
@@ -87,6 +104,7 @@ paths:
       responses:
         '200': {description: Dashboard, content: {application/json: {schema: {$ref: '#/components/schemas/Dashboard'}}}}
         '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
   /api/me/enrolments:
     get:
@@ -397,13 +415,14 @@ components:
   responses:
     Error: {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   schemas:
-    Error: {type: object, required: [error], additionalProperties: false, properties: {error: {type: string}}}
+    Error: {type: object, required: [error], additionalProperties: false, properties: {error: {type: string}, code: {type: string, enum: [password_change_required]}}}
     ID: {type: object, required: [id], additionalProperties: false, properties: {id: {type: string}, version: {type: integer}}}
     Version: {type: object, required: [id, version], additionalProperties: false, properties: {id: {type: string}, version: {type: integer}}}
+    ChangePasswordRequest: {type: object, required: [currentPassword, newPassword], additionalProperties: false, properties: {currentPassword: {type: string, maxLength: 256, writeOnly: true}, newPassword: {type: string, minLength: 12, maxLength: 256, writeOnly: true}}}
     LoginRequest: {type: object, required: [Email, Password], additionalProperties: false, properties: {Email: {type: string}, Password: {type: string}}}
     BootstrapRequest: {type: object, required: [Token, Email, DisplayName, Password], additionalProperties: false, properties: {Token: {type: string}, Email: {type: string}, DisplayName: {type: string}, Password: {type: string}}}
     Session: {type: object, required: [accessToken, expiresAt], additionalProperties: false, properties: {accessToken: {type: string}, expiresAt: {type: string, format: date-time}}}
-    Me: {type: object, required: [id, email, displayName, platform, permissions, roles], additionalProperties: false, properties: {id: {type: string}, email: {type: string}, displayName: {type: string}, platform: {type: boolean}, tenant: {nullable: true, allOf: [{$ref: '#/components/schemas/TenantIdentity'}]}, permissions: {type: array, items: {type: string}}, roles: {type: array, items: {type: string}}}}
+    Me: {type: object, required: [id, email, displayName, platform, permissions, roles, mustChangePassword], additionalProperties: false, properties: {id: {type: string}, email: {type: string}, displayName: {type: string}, platform: {type: boolean}, mustChangePassword: {type: boolean}, tenant: {nullable: true, allOf: [{$ref: '#/components/schemas/TenantIdentity'}]}, permissions: {type: array, items: {type: string}}, roles: {type: array, items: {type: string}}}}
     TenantIdentity: {type: object, required: [id, name, slug, country], additionalProperties: false, properties: {id: {type: string}, name: {type: string}, slug: {type: string}, country: {type: string}}}
     Tenant: {type: object, required: [id, name, slug, country, status], additionalProperties: false, properties: {id: {type: string}, name: {type: string}, slug: {type: string}, country: {type: string}, status: {type: string}}}
     TenantRequest: {type: object, required: [Name, Slug, Country, AdminEmail, AdminName, AdminPassword], additionalProperties: false, properties: {Name: {type: string}, Slug: {type: string}, Country: {type: string}, AdminEmail: {type: string}, AdminName: {type: string}, AdminPassword: {type: string}}}

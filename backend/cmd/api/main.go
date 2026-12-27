@@ -189,7 +189,7 @@ func seedAdmin(ctx context.Context, g *graph.Graph, store audit.Store, id, email
 		ReasonCode: "none", RequestID: request, IPClass: "unknown"}); err != nil {
 		return errors.New("audit admin seed intent failed")
 	}
-	created, err := g.EnsureAdmin(ctx, id, email, name, hash)
+	created, err := g.EnsureSeededAdmin(ctx, id, email, name, hash)
 	if err != nil {
 		result, reason := "error", "internal_error"
 		outcomeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

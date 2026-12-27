@@ -8,7 +8,7 @@ BACK="$ROOT/backend"
 UI="$ROOT/ui"
 API_ADDR="${LMS_ADDR:-127.0.0.1:8090}"
 UI_PORT="${UI_PORT:-5180}"
-RUN="$ROOT/.run"
+RUN="${LMS_RUN_DIR:-$ROOT/.run}"
 mkdir -p "$RUN"
 
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
@@ -93,12 +93,12 @@ cat <<BANNER
   │    courses          GET  http://$API_ADDR/api/courses
   │  Nexus graph (k8s)  $K8S_SERVER   (kubeconfig: backend/.kubeconfig)
   │  Audit ledger (pg)  127.0.0.1:54329  container lms-postgres  (kept by 'make stop')
-  │  Logs               .run/api.log   .run/ui.log
+  │  Logs               $RUN/api.log   $RUN/ui.log
   │  Default admin      ${ADMIN_EMAIL:-not configured}   (platform admin; password: LMS_DEFAULT_ADMIN_PASSWORD in backend/.env)
   │
   │  First run? In another shell:  make demo   (tenant, users, courses via the API)
   │  Browser tests:                make e2e
-  │  Stop:                         Ctrl-C  (or 'make stop' from another shell)
+  │  Stop:                         Ctrl-C  (or LMS_RUN_DIR="$RUN" make stop)
   └─────────────────────────────────────────────────────────────────────
 
 BANNER

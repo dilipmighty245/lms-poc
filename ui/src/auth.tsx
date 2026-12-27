@@ -7,6 +7,7 @@ type AuthState = {
   loading: boolean
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  reloadMe: () => Promise<void>
   can: (perm: string) => boolean
 }
 
@@ -50,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Hiding controls is convenience only; the server enforces every permission.
   const can = (perm: string) => !!me?.permissions.some(p => p === perm || p === perm + ':self')
 
-  return <Ctx.Provider value={{ me, loading, login, logout, can }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ me, loading, login, logout, can, reloadMe: loadMe }}>{children}</Ctx.Provider>
 }
 
 export function useAuth() {

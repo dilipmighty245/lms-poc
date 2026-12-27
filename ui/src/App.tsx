@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth'
 import Layout from './components/Layout'
 import SignIn from './pages/SignIn'
+import ChangePassword from './pages/ChangePassword'
 import Overview from './pages/Overview'
 import Catalogue from './pages/Catalogue'
 import MyLearning from './pages/MyLearning'
@@ -23,8 +24,14 @@ export default function App() {
   if (loading) return <div className="grid h-screen place-items-center text-slate-500">Loading…</div>
   if (!me) return <Routes><Route path="*" element={<SignIn />} /></Routes>
 
+  if (me.mustChangePassword) return <Routes>
+    <Route path="/change-password" element={<ChangePassword />} />
+    <Route path="*" element={<Navigate to="/change-password" replace />} />
+  </Routes>
+
   return (
     <Routes>
+      <Route path="change-password" element={<Navigate to={me.platform ? "/platform/tenants" : "/"} replace />} />
       <Route element={<Layout />}>
         <Route index element={me.platform ? <Navigate to="/platform/tenants" replace /> : <Overview />} />
         <Route path="catalogue" element={<Guard perm="course:read"><Catalogue /></Guard>} />

@@ -1,11 +1,12 @@
 // This file is generated from ../backend/api/openapi.yaml by scripts/generate-operations.mjs.
-import type { HealthCheckData, HealthCheckResponse, LoginData, LoginResponse, RefreshSessionData, RefreshSessionResponse, LogoutData, LogoutResponse, BootstrapPlatformData, BootstrapPlatformResponse, GetMeData, GetMeResponse, GetDashboardData, GetDashboardResponse, GetMyEnrolmentsData, GetMyEnrolmentsResponse, ListTenantsData, ListTenantsResponse, ProvisionTenantData, ProvisionTenantResponse, DeleteTenantData, DeleteTenantResponse, ListUsersData, ListUsersResponse, CreateUserData, CreateUserResponse, ListRolesData, ListRolesResponse, AssignRoleData, AssignRoleResponse, RemoveRoleData, RemoveRoleResponse, ListCoursesData, ListCoursesResponse, CreateCourseData, CreateCourseResponse, GetCourseData, GetCourseResponse, GetCourseDraftData, GetCourseDraftResponse, SaveCourseDraftData, SaveCourseDraftResponse, PublishCourseData, PublishCourseResponse, EnrolInCourseData, EnrolInCourseResponse, GetEnrolmentOutlineData, GetEnrolmentOutlineResponse, GetLessonData, GetLessonResponse, CompleteLessonData, CompleteLessonResponse, ListAuditEventsData, ListAuditEventsResponse, VerifyAuditChainData, VerifyAuditChainResponse } from './types.gen'
+import type { HealthCheckData, HealthCheckResponse, LoginData, LoginResponse, RefreshSessionData, RefreshSessionResponse, LogoutData, LogoutResponse, ChangePasswordData, ChangePasswordResponse, BootstrapPlatformData, BootstrapPlatformResponse, GetMeData, GetMeResponse, GetDashboardData, GetDashboardResponse, GetMyEnrolmentsData, GetMyEnrolmentsResponse, ListTenantsData, ListTenantsResponse, ProvisionTenantData, ProvisionTenantResponse, DeleteTenantData, DeleteTenantResponse, ListUsersData, ListUsersResponse, CreateUserData, CreateUserResponse, ListRolesData, ListRolesResponse, AssignRoleData, AssignRoleResponse, RemoveRoleData, RemoveRoleResponse, ListCoursesData, ListCoursesResponse, CreateCourseData, CreateCourseResponse, GetCourseData, GetCourseResponse, GetCourseDraftData, GetCourseDraftResponse, SaveCourseDraftData, SaveCourseDraftResponse, PublishCourseData, PublishCourseResponse, EnrolInCourseData, EnrolInCourseResponse, GetEnrolmentOutlineData, GetEnrolmentOutlineResponse, GetLessonData, GetLessonResponse, CompleteLessonData, CompleteLessonResponse, ListAuditEventsData, ListAuditEventsResponse, VerifyAuditChainData, VerifyAuditChainResponse } from './types.gen'
 
 export const operations = {
   "healthCheck": { method: "GET", path: "/healthz" },
   "login": { method: "POST", path: "/api/auth/login" },
   "refreshSession": { method: "POST", path: "/api/auth/refresh" },
   "logout": { method: "POST", path: "/api/auth/logout" },
+  "changePassword": { method: "POST", path: "/api/auth/password/change" },
   "bootstrapPlatform": { method: "POST", path: "/api/platform/bootstrap" },
   "getMe": { method: "GET", path: "/api/me" },
   "getDashboard": { method: "GET", path: "/api/me/dashboard" },
@@ -37,6 +38,7 @@ export type OperationTypes = {
   "login": { data: LoginData; response: LoginResponse }
   "refreshSession": { data: RefreshSessionData; response: RefreshSessionResponse }
   "logout": { data: LogoutData; response: LogoutResponse }
+  "changePassword": { data: ChangePasswordData; response: ChangePasswordResponse }
   "bootstrapPlatform": { data: BootstrapPlatformData; response: BootstrapPlatformResponse }
   "getMe": { data: GetMeData; response: GetMeResponse }
   "getDashboard": { data: GetDashboardData; response: GetDashboardResponse }

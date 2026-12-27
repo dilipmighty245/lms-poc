@@ -98,7 +98,12 @@ func TestSessionCleanup(t *testing.T) {
 	put(orphanID, NewID("missing-subject"), tenantID, now+3600)
 	put(liveID, userID, tenantID, now+3600)
 	orphanNodeID := sessionNodeID(t, ctx, g, orphanID)
-	result, candidates, err := g.SweepSessions(ctx, time.Unix(now, 0), nil)
+	sweep := func(ctx context.Context, previous OrphanCandidates) (SweepResult, OrphanCandidates, error) {
+		return g.sweepSessions(ctx, time.Unix(now, 0), previous, func(subject, tenant string) bool {
+			return tenant == tenantID || (tenant == PlatformTenant && subject == adminID)
+		})
+	}
+	result, candidates, err := sweep(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +119,7 @@ func TestSessionCleanup(t *testing.T) {
 			t.Fatalf("live session %s was removed: %v", id, err)
 		}
 	}
-	_, candidates, err = g.SweepSessions(ctx, time.Unix(now, 0), candidates)
+	_, candidates, err = sweep(ctx, candidates)
 	if err != nil {
 		t.Fatalf("second SweepSessions() error: %v", err)
 	}
@@ -123,7 +128,7 @@ func TestSessionCleanup(t *testing.T) {
 		t.Fatalf("own live session was removed on second sweep: %v", err)
 	}
 	for i := 0; i < 3; i++ {
-		_, candidates, err = g.SweepSessions(ctx, time.Unix(now, 0), candidates)
+		_, candidates, err = sweep(ctx, candidates)
 		if err != nil {
 			t.Fatalf("live-session sweep %d error: %v", i+1, err)
 		}
@@ -133,7 +138,7 @@ func TestSessionCleanup(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	result, _, err = g.SweepSessions(cancelled, time.Unix(now, 0), nil)
+	result, _, err = sweep(cancelled, nil)
 	if err == nil || result.Deleted != 0 {
 		t.Fatalf("cancelled SweepSessions() = %+v, %v; want error and no deletion", result, err)
 	}

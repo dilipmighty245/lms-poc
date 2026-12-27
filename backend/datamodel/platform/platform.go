@@ -15,6 +15,7 @@ var PlatformAdminSecretSpec = nexus.SecretSpec{}
 
 // nexus-secret-spec:PlatformAdminSecretSpec
 type PlatformAdmin struct {
+	MustChangePassword bool `json:"mustChangePassword,omitempty" mapstructure:"mustChangePassword,omitempty"`
 	nexus.Node
 
 	Email       string `json:"email,omitempty" mapstructure:"email,omitempty"`

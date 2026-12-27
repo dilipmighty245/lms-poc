@@ -32,7 +32,8 @@ func TestEveryRouteHasPolicy(t *testing.T) {
 func TestAuditedRoutesUseDesignActionsAndNoLegacyAudit(t *testing.T) {
 	want := map[string]string{
 		"POST /api/auth/login": "auth.attempt", "POST /api/auth/refresh": "auth.attempt",
-		"POST /api/auth/logout": "auth.logout", "POST /api/platform/bootstrap": "auth.attempt",
+		"POST /api/auth/password/change": "auth.password.change",
+		"POST /api/auth/logout":          "auth.logout", "POST /api/platform/bootstrap": "auth.attempt",
 		"POST /api/platform/tenants": "tenant.provision", "GET /api/platform/tenants": "tenant.list",
 		"DELETE /api/platform/tenants/{id}": "tenant.delete", "GET /api/users": "user.list",
 		"POST /api/users": "user.create", "POST /api/users/{id}/roles": "role.assign",

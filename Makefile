@@ -23,5 +23,5 @@ test:
 e2e:
 	@cd ui && \
 	E2E_PLATFORM_EMAIL="$${E2E_PLATFORM_EMAIL:-platform@northfield.example}" \
-	E2E_PLATFORM_PASSWORD="$${E2E_PLATFORM_PASSWORD:-$$(cat ../backend/.demo-password 2>/dev/null)}" \
+	E2E_PLATFORM_PASSWORD="$${E2E_PLATFORM_PASSWORD:-$$(head -n1 ../backend/.demo-password 2>/dev/null)}" \
 	npx playwright test

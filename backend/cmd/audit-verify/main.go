@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -12,9 +14,13 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "audit-verify: verification failed")
+		writeError(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func writeError(w io.Writer, err error) {
+	fmt.Fprintf(w, "audit-verify: %v\n", err)
 }
 
 func auditDSN(getenv func(string) string) string {
@@ -25,7 +31,11 @@ func auditDSN(getenv func(string) string) string {
 }
 
 func run() error {
-	dsn := auditDSN(os.Getenv)
+	return runWithEnv(os.Getenv)
+}
+
+func runWithEnv(getenv func(string) string) error {
+	dsn := auditDSN(getenv)
 	if dsn == "" {
 		return fmt.Errorf("audit DSN is not set")
 	}
@@ -38,14 +48,14 @@ func run() error {
 	defer store.Close()
 	chains, err := store.Chains(ctx)
 	if err != nil {
-		return err
+		return errors.New("audit store query failed")
 	}
 	ok, bad, unresolved := 0, 0, 0
 	badChains := []string{}
 	for _, chain := range chains {
 		result, err := store.Verify(ctx, chain)
 		if err != nil {
-			return err
+			return errors.New("audit store query failed")
 		}
 		if result.OK {
 			ok++
@@ -55,7 +65,7 @@ func run() error {
 		}
 		intents, err := store.Unresolved(ctx, chain, 5*time.Minute)
 		if err != nil {
-			return err
+			return errors.New("audit store query failed")
 		}
 		unresolved += len(intents)
 	}

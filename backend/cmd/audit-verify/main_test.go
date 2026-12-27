@@ -1,6 +1,21 @@
 package main
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
+
+func TestMissingDSNErrorIsPrinted(t *testing.T) {
+	err := runWithEnv(func(string) string { return "" })
+	if err == nil || err.Error() != "audit DSN is not set" {
+		t.Fatalf("runWithEnv() error = %v, want audit DSN is not set", err)
+	}
+	var output bytes.Buffer
+	writeError(&output, err)
+	if got, want := output.String(), "audit-verify: audit DSN is not set\n"; got != want {
+		t.Fatalf("writeError() = %q, want %q", got, want)
+	}
+}
 
 func TestAuditDSN(t *testing.T) {
 	tests := []struct {

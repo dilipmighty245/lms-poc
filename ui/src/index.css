@@ -1,0 +1,22 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .card { @apply rounded-2xl border border-slate-200 bg-white shadow-card; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-brand text-white hover:bg-brand-600; }
+  .btn-secondary { @apply btn border border-slate-300 bg-white text-navy hover:bg-slate-50; }
+  .btn-danger { @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50; }
+  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30; }
+  .label { @apply mb-1 block text-sm font-medium text-slate-700; }
+  .chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+}
+
+.prose-lesson h2 { @apply mb-3 mt-6 text-xl font-bold text-navy first:mt-0; }
+.prose-lesson p { @apply my-3 leading-7 text-slate-700; }
+.prose-lesson ul { @apply my-3 list-disc space-y-1 pl-6 text-slate-700; }
+.prose-lesson ol { @apply my-3 list-decimal space-y-1 pl-6 text-slate-700; }
+.prose-lesson strong { @apply font-semibold text-slate-900; }
+.prose-lesson a { @apply text-brand underline; }
+.prose-lesson code { @apply rounded bg-slate-100 px-1 py-0.5 text-sm; }

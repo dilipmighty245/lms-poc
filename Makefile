@@ -1,0 +1,27 @@
+.PHONY: dev stop demo e2e test
+
+# Start Nexus (kind), the API and the UI; print endpoints; follow logs.
+dev:
+	@./scripts/dev.sh
+
+# Stop only the processes started by `make dev` (recorded in .run/*.pid).
+stop:
+	@for f in .run/api.pid .run/ui.pid; do \
+	  if [ -s $$f ]; then kill $$(cat $$f) 2>/dev/null && echo "stopped $$(basename $$f .pid)"; fi; \
+	done; true
+
+# Provision a tenant, users and courses through the real API.
+demo:
+	@$(MAKE) -s -C backend demo
+
+test:
+	@$(MAKE) -s -C backend test
+
+# Playwright journey against the running stack (`make dev`). Fixtures are created
+# through the API with the platform admin credentials from the local demo setup,
+# or E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD.
+e2e:
+	@cd ui && \
+	E2E_PLATFORM_EMAIL="$${E2E_PLATFORM_EMAIL:-platform@northfield.example}" \
+	E2E_PLATFORM_PASSWORD="$${E2E_PLATFORM_PASSWORD:-$$(cat ../backend/.demo-password 2>/dev/null)}" \
+	npx playwright test

@@ -148,7 +148,13 @@ export type VersionResult = {
     version: number;
 };
 
+/**
+ * SHA-256 of the canonical version tree including module and lesson IDs. Absent on drafts and versions published before hash support.
+ */
+export type ContentHash = string;
+
 export type CourseDetail = {
+    contentHash?: ContentHash;
     course: Course;
     outcomes: Array<string>;
     modules: Array<Module>;
@@ -205,6 +211,7 @@ export type EnrolmentRequest = {
 };
 
 export type Outline = {
+    contentHash?: ContentHash;
     enrolment: Enrolment;
     modules: Array<Module>;
 };

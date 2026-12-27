@@ -210,6 +210,9 @@ func (s *Server) getCourse(c *Call) {
 		return
 	}
 	resp := map[string]any{"course": s.courseResp(c, *k, staff), "outcomes": v.Outcomes, "modules": syllabus(v, nil), "version": n, "state": v.State}
+	if v.ContentHash != "" {
+		resp["contentHash"] = v.ContentHash
+	}
 	// Include the caller's enrolment, if any, so the UI can offer enrol vs resume.
 	if en, err := c.T.Enrolments(ctx, c.P.UserID); err == nil {
 		for _, e := range en {
@@ -535,7 +538,11 @@ func (s *Server) outline(c *Call) {
 	if e.UserID != c.P.UserID {
 		c.Succeeded()
 	}
-	c.JSON(http.StatusOK, map[string]any{"enrolment": r, "modules": syllabus(v, done)})
+	resp := map[string]any{"enrolment": r, "modules": syllabus(v, done)}
+	if v.ContentHash != "" {
+		resp["contentHash"] = v.ContentHash
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 func (s *Server) lesson(c *Call) {

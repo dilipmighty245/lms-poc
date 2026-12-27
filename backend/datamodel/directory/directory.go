@@ -86,6 +86,8 @@ type Course struct {
 
 // CourseVersion: once State is "published" it is immutable.
 type CourseVersion struct {
+	// ContentHash is set together with publication and never recomputed for published versions.
+	ContentHash string `json:"contentHash,omitempty" mapstructure:"contentHash,omitempty"`
 	nexus.Node
 
 	Number      int      `json:"number,omitempty" mapstructure:"number,omitempty"`

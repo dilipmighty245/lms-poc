@@ -71,6 +71,8 @@ A platform admin cannot see an institution's people or learner data (by design).
 
 Audit events are written to PostgreSQL before protected changes. If the audit write fails, the request fails closed with HTTP 503; an intent without its later outcome is unresolved and can be queried with `unresolved=true`. `GET /api/audit/events` lists events and `GET /api/audit/verify` checks the caller's chain. Institution admins need `audit:read` and see their tenant chain; platform principals need `platform:audit:read` and see the platform chain. The application role can append and read the ledger, and verification detects chain changes. A database owner can still rewrite it; signed external checkpoints are not implemented.
 
+Newly published course versions store an immutable SHA-256 `contentHash`, returned by course detail and enrolment outline for that pinned version. The version-1 canonical encoding is fixed-field JSON (`encoding`, `outcomes`, `modules`): ordered arrays with explicit empty arrays; module fields `id`, `title`, `lessons`; lesson fields `id`, `title`, `kind`, `minutes`, `body`, using Go JSON string escaping. IDs are included; course identity, version number and publication metadata are excluded. Drafts and versions published before this feature omit the hash. Existing published content is not backfilled.
+
 The API sweeps expired and orphaned login sessions at startup and hourly.
 
 ## Audit operations

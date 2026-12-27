@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	nx "lms-poc/build/nexus-client"
 	"sort"
@@ -258,7 +259,11 @@ type Module struct {
 	Order     int
 	Lessons   []Lesson
 }
+
+var ErrImmutableVersion = errors.New("published versions are immutable")
+
 type Version struct {
+	ContentHash string
 	Number      int
 	State       string // draft | published | retired
 	Outcomes    []string
@@ -281,6 +286,16 @@ func itoa(n int) string {
 
 // CreateCourse stores the course and its first draft version.
 func (t *Tenant) CreateCourse(ctx context.Context, c Course, v Version) error {
+	t.courseWrites.Lock()
+	defer t.courseWrites.Unlock()
+	if _, err := t.inst.GetCourses(ctx, c.ID); err == nil {
+		return ErrExists
+	} else if mapErr(err) != ErrNotFound {
+		return mapErr(err)
+	}
+	if v.State != "draft" || v.ContentHash != "" || v.PublishedAt != 0 {
+		return ErrImmutableVersion
+	}
 	n, err := t.inst.AddCourses(ctx, &dirv1.Course{ObjectMeta: meta(c.ID), Spec: dirv1.CourseSpec{
 		CourseID: c.ID, Title: c.Title, Category: c.Category, Summary: c.Summary, CreatedBy: c.CreatedBy,
 		LatestVersion: c.LatestVersion, PublishedVersion: c.PublishedVersion, CreatedAt: c.CreatedAt}})
@@ -299,10 +314,16 @@ func (t *Tenant) CreateCourse(ctx context.Context, c Course, v Version) error {
 func (t *Tenant) writeVersion(ctx context.Context, course interface {
 	AddVersions(context.Context, *dirv1.CourseVersion) (*nx.DirectoryCourseVersion, error)
 }, v Version) error {
+	if v.State != "draft" || v.ContentHash != "" || v.PublishedAt != 0 {
+		return ErrImmutableVersion
+	}
 	vn, err := course.AddVersions(ctx, &dirv1.CourseVersion{ObjectMeta: meta(vname(v.Number)), Spec: dirv1.CourseVersionSpec{
 		Number: v.Number, State: v.State, Outcomes: v.Outcomes, PublishedAt: v.PublishedAt}})
 	if err != nil {
 		return classifyCreateCourseError(err)
+	}
+	if vn.Spec.State != "draft" || vn.Spec.ContentHash != "" {
+		return ErrImmutableVersion
 	}
 	if err := t.writeModules(ctx, vn, v.Modules); err != nil {
 		return &PartialWriteError{Err: err}
@@ -358,7 +379,7 @@ func (t *Tenant) GetVersion(ctx context.Context, courseID string, number int) (*
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	v := &Version{Number: vn.Spec.Number, State: vn.Spec.State, Outcomes: nonNil(vn.Spec.Outcomes), PublishedAt: vn.Spec.PublishedAt}
+	v := &Version{ContentHash: vn.Spec.ContentHash, Number: vn.Spec.Number, State: vn.Spec.State, Outcomes: nonNil(vn.Spec.Outcomes), PublishedAt: vn.Spec.PublishedAt}
 	mods, err := vn.GetAllModules(ctx)
 	if err != nil {
 		return nil, mapErr(err)
@@ -381,8 +402,10 @@ func (t *Tenant) GetVersion(ctx context.Context, courseID string, number int) (*
 }
 
 // ReplaceDraft rewrites the modules and outcomes of an existing draft version.
-// The caller must have verified the version is a draft.
+// Published and retired versions are rejected at the persistence boundary.
 func (t *Tenant) ReplaceDraft(ctx context.Context, courseID string, number int, c Course, outcomes []string, mods []Module) error {
+	t.courseWrites.Lock()
+	defer t.courseWrites.Unlock()
 	cn, err := t.inst.GetCourses(ctx, courseID)
 	if err != nil {
 		return mapErr(err)
@@ -390,6 +413,9 @@ func (t *Tenant) ReplaceDraft(ctx context.Context, courseID string, number int, 
 	vn, err := cn.GetVersions(ctx, vname(number))
 	if err != nil {
 		return mapErr(err)
+	}
+	if vn.Spec.State != "draft" {
+		return ErrImmutableVersion
 	}
 	existing, err := vn.GetAllModules(ctx)
 	if err != nil {
@@ -405,8 +431,7 @@ func (t *Tenant) ReplaceDraft(ctx context.Context, courseID string, number int, 
 		}
 		wrote = true
 	}
-	vn.Spec.Outcomes = outcomes
-	if err := vn.Update(ctx); err != nil {
+	if err := t.patchVersion(ctx, cn, vn, map[string]any{"outcomes": nonNil(outcomes)}); err != nil {
 		if wrote {
 			return &PartialWriteError{Err: mapErr(err)}
 		}
@@ -416,8 +441,7 @@ func (t *Tenant) ReplaceDraft(ctx context.Context, courseID string, number int, 
 	if err := t.takeVersionWriteFault(); err != nil {
 		return &PartialWriteError{Err: err}
 	}
-	cn.Spec.Title, cn.Spec.Category, cn.Spec.Summary = c.Title, c.Category, c.Summary
-	if err := cn.Update(ctx); err != nil {
+	if err := t.patchCourse(ctx, cn, map[string]any{"title": c.Title, "category": c.Category, "summary": c.Summary}); err != nil {
 		return &PartialWriteError{Err: mapErr(err)}
 	}
 	if err := t.writeModules(ctx, vn, mods); err != nil {
@@ -428,9 +452,14 @@ func (t *Tenant) ReplaceDraft(ctx context.Context, courseID string, number int, 
 
 // AddDraftVersion creates a successor draft (published versions are immutable).
 func (t *Tenant) AddDraftVersion(ctx context.Context, courseID string, v Version) error {
+	t.courseWrites.Lock()
+	defer t.courseWrites.Unlock()
 	cn, err := t.inst.GetCourses(ctx, courseID)
 	if err != nil {
 		return mapErr(err)
+	}
+	if v.Number != cn.Spec.LatestVersion+1 {
+		return ErrExists
 	}
 	if err := t.writeVersion(ctx, cn, v); err != nil {
 		return err
@@ -438,8 +467,7 @@ func (t *Tenant) AddDraftVersion(ctx context.Context, courseID string, v Version
 	if err := t.takeVersionWriteFault(); err != nil {
 		return &PartialWriteError{Err: err}
 	}
-	cn.Spec.LatestVersion = v.Number
-	if err := cn.Update(ctx); err != nil {
+	if err := t.patchCourse(ctx, cn, map[string]any{"latestVersion": v.Number}); err != nil {
 		return &PartialWriteError{Err: mapErr(err)}
 	}
 	return nil
@@ -447,6 +475,8 @@ func (t *Tenant) AddDraftVersion(ctx context.Context, courseID string, v Version
 
 // Publish marks the version published and makes it the course's live version.
 func (t *Tenant) Publish(ctx context.Context, courseID string, number int, at int64) error {
+	t.courseWrites.Lock()
+	defer t.courseWrites.Unlock()
 	cn, err := t.inst.GetCourses(ctx, courseID)
 	if err != nil {
 		return mapErr(err)
@@ -455,8 +485,15 @@ func (t *Tenant) Publish(ctx context.Context, courseID string, number int, at in
 	if err != nil {
 		return mapErr(err)
 	}
-	vn.Spec.State, vn.Spec.PublishedAt = "published", at
-	if err := vn.Update(ctx); err != nil {
+	if vn.Spec.State != "draft" {
+		return ErrImmutableVersion
+	}
+	v, err := t.GetVersion(ctx, courseID, number)
+	if err != nil {
+		return err
+	}
+	hash := versionContentHash(v)
+	if err := t.patchVersion(ctx, cn, vn, map[string]any{"state": "published", "publishedAt": at, "contentHash": hash}); err != nil {
 		return classifyCreateCourseError(err)
 	}
 	if err := t.takeVersionWriteFault(); err != nil {
@@ -464,12 +501,10 @@ func (t *Tenant) Publish(ctx context.Context, courseID string, number int, at in
 	}
 	if prev := cn.Spec.PublishedVersion; prev != 0 && prev != number {
 		if pn, err := cn.GetVersions(ctx, vname(prev)); err == nil {
-			pn.Spec.State = "retired"
-			_ = pn.Update(ctx) // best effort: enrolments pin the number, not the state
+			_ = t.patchVersion(ctx, cn, pn, map[string]any{"state": "retired"}) // best effort: enrolments pin the number, not the state
 		}
 	}
-	cn.Spec.PublishedVersion = number
-	if err := cn.Update(ctx); err != nil {
+	if err := t.patchCourse(ctx, cn, map[string]any{"publishedVersion": number}); err != nil {
 		return &PartialWriteError{Err: mapErr(err)}
 	}
 	return nil

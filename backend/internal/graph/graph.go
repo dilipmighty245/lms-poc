@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -119,7 +120,8 @@ func EmailKey(email string) string {
 func meta(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name} }
 
 type Graph struct {
-	c *nx.Clientset
+	courseWrites sync.Mutex
+	c            *nx.Clientset
 	// typed is the plain generated Kubernetes clientset. It is used where the Nexus helpers
 	// would delete the object on a failed update or retry for minutes (role patches, sessions).
 	typed buildclient.Interface
@@ -586,7 +588,7 @@ func (g *Graph) Tenant(ctx context.Context, id string) (*Tenant, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return &Tenant{ID: id, inst: inst, roles: g.typed, versionWriteFault: &g.versionWriteFault}, nil
+	return &Tenant{ID: id, inst: inst, roles: g.typed, versionWriteFault: &g.versionWriteFault, courseWrites: &g.courseWrites}, nil
 }
 
 func (g *Graph) TenantIDs(ctx context.Context) ([]string, error) {
@@ -602,6 +604,7 @@ func (g *Graph) TenantIDs(ctx context.Context) ([]string, error) {
 }
 
 type Tenant struct {
+	courseWrites      *sync.Mutex
 	ID                string
 	inst              *nx.DirectoryInstitution
 	roles             buildclient.Interface

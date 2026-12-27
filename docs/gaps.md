@@ -118,6 +118,33 @@ The prototype is a UX and scope statement. Its role map is a navigation list onl
 - Signed external checkpoints and retention are not implemented.
 - MFA for administrators is not implemented.
 - Forced password change for the default administrator is not implemented.
-- Published course content has no content hash.
-- Generated Nexus Update helpers delete the object after an unexpected update error, affecting user, platform admin and session updates; the role update path was replaced by a safe patch.
-- `ui/tsconfig.tsbuildinfo` is tracked in git.
+- Published content hash: closed for newly published versions; course detail and pinned enrolment outline return the stored SHA-256. Older published versions remain unchanged without a hash.
+- Generated Nexus Update helpers can delete the object after an unexpected update error. User, platform admin, session and role updates now use safe merge patches; course, version and enrolment paths still use generated updates.
+- TypeScript build-state hygiene: closed in `6d1870a`; `ui/tsconfig.tsbuildinfo` is untracked and ignored. Two consecutive `make typecheck-ui` runs after the commit passed and left the working tree clean.
+
+### Plan 01 hardening: next work
+
+Finish this hardening sequence before expanding into another module. Implement one step at a time, run its acceptance checks, then commit locally before continuing. Do not push. Stop when an unresolved design decision is required.
+
+1. **Build-state hygiene — complete.** See `6d1870a` above.
+2. **Content hash at publish — complete.** Store a SHA-256 over a canonical encoding of the version tree: ordered outcomes, modules and lessons, including stable IDs, titles, kinds, minutes and bodies. Persist it on publication, keep it immutable, expose `contentHash` in course detail and enrolment outline responses, and leave drafts without a hash. Edit OpenAPI first, regenerate the UI client, and retain the existing `course.publish` audit outcome.
+   - **Identity decision (approved):** include module and lesson IDs. Cross-course equality requires matching content and IDs; independently created courses with fresh IDs may hash differently. Keep course identity, version number, state and publication time outside the hash. This step retains the current authoring identity behavior; carrying IDs across edits remains part of Plan 02. Existing versions published before hash support are not rewritten.
+   - **Acceptance passed:** graph and HTTP integration tests with race detection cover equal hashes across two courses with matching IDs, lesson edits, immutable published/retired versions, drafts without hashes, pinned outlines and unchanged successful `course.publish` outcomes. Course/version writes now use typed-clientset merge patches and post-patch cache waits. Unit tests, build, scoped vet (with and without integration tags), integration compilation and `make check` passed.
+3. **Default administrator password change — pending.** Add `mustChangePassword` to platform admins, set only when a new default admin is seeded from `LMS_DEFAULT_ADMIN_PASSWORD`. Never overwrite an existing admin or flag bootstrap/provisioned admins.
+   - Define authenticated `POST /api/auth/password/change` in OpenAPI first, accepting `currentPassword` and `newPassword`. Verify the current Argon2id password, enforce the existing password policy, reject reuse, rotate the hash, clear the flag, and revoke every other session of the subject. Apply login-style rate limits and count wrong current passwords toward lockout.
+   - While flagged, allow only `/api/me`, `/api/auth/password/change`, `/api/auth/logout` and `/api/auth/refresh`; refuse other API operations with HTTP 403 and a stable error code. Return the flag from `/api/me`.
+   - Add `auth.password.change` to the audit allow-list and route audit table test, using object type `session` or `user`. Events must contain no password material.
+   - Route flagged users to a Change password screen with labelled fields and no other navigation, then to the platform page after success. Use the generated typed request transport.
+   - **Acceptance:** seeding flags and blocks the new admin; successful change clears the flag, invalidates other sessions and rejects the old password; wrong current passwords count toward lockout. Add a real-stack Playwright flow using a throwaway flagged admin created through the graph layer.
+
+**Validation and shared-stack boundaries**
+
+- Keep unit tests DB-free. Integration tests use the `integration` tag, the real kind cluster (`backend/.kubeconfig`) and PostgreSQL (`lms-postgres`), with random fixture names and graph-layer tenant/admin cleanup, including sessions.
+- Never modify the tenants `Northfield Technical College` or `Gowtham Model School`, admins `founder` or `default-admin`, or sessions not created by the test. Do not print secrets.
+- Regenerate the datamodel and CRDs when changed (`make -C backend datamodel-build`, `make -C backend crds`); keep `backend/build` out of git. API changes require `make generate-api`, `make check-api` and `make typecheck-ui`.
+- Final backend checks, from `backend/`: `go build ./...`; `go vet ./internal/... ./cmd/...`; `go vet -tags integration ./internal/... ./cmd/...`; `go test -count=1 ./internal/... ./cmd/...`. Run `make test-integration`, `make check` and `make check-audit-restore` from the repository root.
+- Run the full integration suite on a quiet cluster. Before and after, run direct `kubectl --kubeconfig backend/.kubeconfig get <resource> -o name | wc -l` commands for institutions, platform admins and sessions; require unchanged counts.
+- Run Playwright once against API/UI ports `18090`/`15180`, using the existing dev script overrides. Do not start services on `8090`/`5180`; stop only processes started for these checks. Observe the sign-in rate limit.
+- Report each step's commit hash, diff stat, exact validation commands and exit codes, bounded output, and any checks that could not run. Remove or mark gaps closed only after acceptance passes.
+
+**Deferred pending separate decisions:** administrator TOTP enrollment/recovery; campus/department/cohort scope rules; separation-of-duties hooks; structured learning-outcome IDs; external audit checkpoint signing and retention; implementation of Plans 02–11. Existing Plan 01 decisions D2–D4 and D6 remain formally unapproved, and D7 (self-enrolment policy) remains open; see [section 10](plan-01-learning.md#10-status-of-decisions-27-december-2026).

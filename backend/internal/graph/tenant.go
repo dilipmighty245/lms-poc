@@ -77,7 +77,7 @@ func (t *Tenant) GetRole(ctx context.Context, name string) (*Role, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return &Role{Name: n.Spec.RoleName, Permissions: n.Spec.Permissions, System: n.Spec.System}, nil
+	return &Role{Name: n.Spec.RoleName, Permissions: nonNil(n.Spec.Permissions), System: n.Spec.System}, nil
 }
 
 func (t *Tenant) ListRoles(ctx context.Context) ([]Role, error) {
@@ -87,7 +87,7 @@ func (t *Tenant) ListRoles(ctx context.Context) ([]Role, error) {
 	}
 	var out []Role
 	for _, n := range all {
-		out = append(out, Role{Name: n.Spec.RoleName, Permissions: n.Spec.Permissions, System: n.Spec.System})
+		out = append(out, Role{Name: n.Spec.RoleName, Permissions: nonNil(n.Spec.Permissions), System: n.Spec.System})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -247,7 +247,7 @@ func (t *Tenant) GetVersion(ctx context.Context, courseID string, number int) (*
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	v := &Version{Number: vn.Spec.Number, State: vn.Spec.State, Outcomes: vn.Spec.Outcomes, PublishedAt: vn.Spec.PublishedAt}
+	v := &Version{Number: vn.Spec.Number, State: vn.Spec.State, Outcomes: nonNil(vn.Spec.Outcomes), PublishedAt: vn.Spec.PublishedAt}
 	mods, err := vn.GetAllModules(ctx)
 	if err != nil {
 		return nil, mapErr(err)
@@ -420,4 +420,13 @@ func (t *Tenant) Complete(ctx context.Context, enrolmentID, lessonID string, at 
 	}
 	en.Spec.LastActivity = at
 	return mapErr(en.Update(ctx))
+}
+
+// nonNil keeps empty lists as [] in API responses: Nexus omits empty fields, and
+// a nil slice would serialise as null.
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

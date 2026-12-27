@@ -78,9 +78,9 @@ export default function CourseOverview() {
         </section>
         <aside>
           <h2 className="mb-3 text-lg font-bold text-navy">What you'll learn</h2>
-          {d.outcomes.length === 0 ? <p className="text-sm text-slate-500">No learning outcomes listed.</p> : (
+          {(d.outcomes ?? []).length === 0 ? <p className="text-sm text-slate-500">No learning outcomes listed.</p> : (
             <ul className="card space-y-3 p-5">
-              {d.outcomes.map(o => <li key={o} className="flex gap-2 text-sm text-slate-700"><CheckCircle2 size={18} className="mt-0.5 shrink-0 text-brand" />{o}</li>)}
+              {(d.outcomes ?? []).map(o => <li key={o} className="flex gap-2 text-sm text-slate-700"><CheckCircle2 size={18} className="mt-0.5 shrink-0 text-brand" />{o}</li>)}
             </ul>
           )}
         </aside>

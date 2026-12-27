@@ -16,7 +16,7 @@ export default function People() {
     onSuccess: () => { setF({ email: '', displayName: '', password: '', role: 'student' }); qc.invalidateQueries({ queryKey: ['users'] }) },
   })
   const submit = (e: FormEvent) => { e.preventDefault(); create.mutate() }
-  const assignable = (roles.data ?? []).filter(r => r.permissions.length > 0)
+  const assignable = (roles.data ?? []).filter(r => (r.permissions ?? []).length > 0)
 
   return (
     <>
@@ -44,7 +44,7 @@ export default function People() {
                 <tr key={u.id}>
                   <td className="px-5 py-3 font-medium text-navy">{u.displayName}</td>
                   <td className="px-5 py-3 text-slate-600">{u.email}</td>
-                  <td className="px-5 py-3"><div className="flex flex-wrap gap-1">{u.roles.map(r => <span key={r.id} className="chip bg-mint capitalize text-brand-600">{r.role.replace(/_/g, ' ')}</span>)}</div></td>
+                  <td className="px-5 py-3"><div className="flex flex-wrap gap-1">{(u.roles ?? []).map(r => <span key={r.id} className="chip bg-mint capitalize text-brand-600">{r.role.replace(/_/g, ' ')}</span>)}</div></td>
                   <td className="px-5 py-3 capitalize text-slate-600">{u.status}</td>
                 </tr>
               ))}

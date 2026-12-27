@@ -1,6 +1,6 @@
 # Carbon LMS (lms-poc)
 
-A multi-tenant learning management system. Plan 01 (sign-in and the learning module) is built: a Go API on the Nexus graph and a React UI. There is no mock data anywhere; everything on screen comes from stored records.
+A multi-tenant learning management system. The Plan 01 sign-in and learning slice is built: a Go API on the Nexus graph and a React UI. Screens use stored records. Remaining hardening and design decisions, including administrator MFA, are tracked in [docs/gaps.md](docs/gaps.md#5-closed-implementation-gaps-and-remaining-gaps).
 
 | Path | What |
 | --- | --- |
@@ -11,23 +11,37 @@ A multi-tenant learning management system. Plan 01 (sign-in and the learning mod
 
 ## Quick start
 
-Prerequisites: Go 1.27+, Node 20+, Docker (running), `kind`, `kubectl`, and the sibling checkout `../graph-framework-for-microservices` (Nexus compiler and runtime).
+Prerequisites: Go 1.27.3+ (matching the Go modules), Node 22.18.0+ (required by the pinned OpenAPI generator), Docker (running), `kind`, `kubectl`, and the sibling checkout `../graph-framework-for-microservices` (Nexus compiler and runtime).
 
 ```sh
+make -C backend datamodel-build  # first checkout, or after datamodel changes
+(cd ui && npm install --no-audit --no-fund)
 make dev        # from the repo root: graph + API + UI together, prints all endpoints
 ```
 
 `make dev` starts the Nexus kind cluster and CRDs, starts the audit PostgreSQL container (`lms-postgres`), builds and starts the API (`127.0.0.1:8090`) and the UI (`localhost:5180`), waits until both are healthy, prints the endpoints, and follows both logs. Ctrl-C stops only what it started. Set `LMS_RUN_DIR` to a separate directory when running a concurrent test stack; pass the same value to `make stop` to target its PID files.
 
-On first run, in another shell:
+To create the optional Northfield demo accounts and content on a development installation, run in another shell:
 
 ```sh
 make demo       # provisions a tenant, users and courses through the real HTTP API
 ```
 
+The demo command needs the demo platform account's password when reusing an existing installation; see [Accounts](#accounts). To create your own institution instead, use the platform administrator workflow below.
+
 The audit ledger lives in PostgreSQL (`postgres:18.7`, container `lms-postgres`, `127.0.0.1:54329`, named volume `lms-postgres-data`). `make stop` and Ctrl-C leave the container and its data alone. To start over: `docker rm -f lms-postgres && docker volume rm lms-postgres-data`.
 
-If `backend/build/` is missing, `make dev` generates it. To regenerate after changing the datamodel: `make -C backend datamodel-build`.
+Generate `backend/build/` before starting a fresh checkout: the current dev script applies CRDs before its generated-build fallback. After datamodel changes, run `make -C backend datamodel-build` and `make -C backend crds`; `make dev` also applies the CRDs at startup. Keep generated backend build output out of git.
+
+To run a separate test stack alongside a developer's stack, use separate ports and run files:
+
+```sh
+LMS_ADDR=127.0.0.1:18090 UI_PORT=15180 \
+VITE_API_PROXY_TARGET=http://127.0.0.1:18090 \
+LMS_RUN_DIR="$PWD/.run/manual-check" ./scripts/dev.sh
+```
+
+Stop that stack with Ctrl-C in its terminal, or `LMS_RUN_DIR="$PWD/.run/manual-check" make stop` from the repo root. The default `make stop` targets the default run directory.
 
 ## Make targets (repo root)
 
@@ -38,6 +52,13 @@ If `backend/build/` is missing, `make dev` generates it. To regenerate after cha
 | `make demo` | Seed a demo tenant, users and courses via the API. Needs the stack running. |
 | `make e2e` | Playwright learner and admin journeys against the running stack. |
 | `make test` | Backend unit tests (RBAC matrix, route-policy coverage). |
+| `make test-integration` | Real kind/PostgreSQL integration tests with the race detector; loads `backend/.env`. |
+| `make generate-api` | Regenerate the UI client/types from `backend/api/openapi.yaml`. |
+| `make check-api` | Compare generated API output with the committed client. |
+| `make typecheck-ui` | TypeScript build check. |
+| `make check` | Run `check-api` and `typecheck-ui`. |
+| `make check-audit-restore` | Back up and restore the audit schema in a temporary database, then verify it. |
+| `make check-dev-postgres` | Check ledger persistence across a PostgreSQL container restart; development only. |
 
 Backend-only targets live in [backend/Makefile](backend/Makefile): `datamodel-build`, `cluster`, `crds`, `build`, `run`, `test`, `test-integration`, `demo`, `audit-migrate`, `audit-verify` and `rbac-migrate`. On an existing install, run `make -C backend rbac-migrate` once to add `audit:read` to each tenant's `institution_admin` role; it leaves roles already current unchanged. The root `generate-api` regenerates the UI client; `check-api` checks generated output, `typecheck-ui` runs `npx tsc -b`, `check` runs both, and `check-dev-postgres` checks real ledger persistence across a local dev database restart; it restarts the database container and is dev-only. `check-audit-restore` validates an audit-schema backup and restore.
 
@@ -45,15 +66,40 @@ Backend-only targets live in [backend/Makefile](backend/Makefile): `datamodel-bu
 
 | Account | Role | Notes |
 | --- | --- | --- |
-| `admin@saurient.com` (Santosh Samudrala) | Platform admin | Seeded at API startup. Provisions and deletes institutions. Password: `LMS_DEFAULT_ADMIN_PASSWORD` in `backend/.env`. |
+| Configured `LMS_DEFAULT_ADMIN_EMAIL` | Platform admin | Seeded at API startup. Provisions and deletes institutions. `LMS_DEFAULT_ADMIN_PASSWORD` is the initial seed password; after a password change, use the new password. |
+| `platform@northfield.example` | Demo platform admin | Created by `make demo` through the one-time bootstrap endpoint, if bootstrap has not already happened. |
 | `admin@northfield.example` | Institution admin | Created by `make demo`. Manages people and roles. |
 | `author@`, `teacher@`, `student1@`, `student2@northfield.example` | Content author, teacher, learners | Created by `make demo`. |
 
-All `make demo` accounts share the password printed by `make demo` and saved to `backend/.demo-password`.
+The demo command uses `LMS_DEMO_PASSWORD` when supplied; otherwise it generates and prints a password for that run. It does **not** save `backend/.demo-password` or reset existing accounts. When rerunning, supply a password accepted by the existing demo accounts; changed passwords are not reset. If bootstrap already belongs to a different account, `make demo` cannot create its expected platform account. `LMS_DEMO_DOMAIN` changes the demo email domain (default `northfield.example`), and `LMS_URL` selects the API base URL (default `http://127.0.0.1:8090`).
+
+`backend/.demo-password` is an optional, gitignored local convenience file whose first line is used by `make e2e` when no `E2E_PLATFORM_PASSWORD` is provided. Its contents do not automatically apply to institutions provisioned through the UI.
 
 A newly created environment-seeded default admin must change its password before using the platform. `/api/me` returns `mustChangePassword`; while true, the API allows only identity lookup, password change, logout and refresh. `POST /api/auth/password/change` verifies the current password, enforces the password policy, rejects reuse and revokes every other session. Incorrect current passwords count toward the login lockout, and the endpoint shares login rate limits. Existing admins are never overwritten or retroactively flagged; bootstrap and provisioned admins are not flagged.
 
 A platform admin cannot see an institution's people or learner data (by design). To manage people, sign in as an institution admin.
+
+### Provision an institution and sign in to it
+
+1. Sign in as the platform admin and open **Institutions**.
+2. Enter **Institution name**, **Short name**, optional **Country code**, **Administrator name**, **Administrator email** and **Initial password (12+ chars)**. Click **Provision institution**.
+3. Keep the administrator email and password you entered. They are the credentials for that institution's first administrator.
+4. Sign out, then use the same login page with that administrator email and password. The email identifies the institution automatically; there is no institution selector or platform-admin impersonation step.
+
+For an existing institution such as GMS, use the administrator email and current password supplied for that institution. Changing the platform seed settings or rerunning the demo does not reset its credentials. A forgotten-password or platform-admin password-reset flow is not implemented yet.
+
+### Create teachers, students and other institution users
+
+While signed in as an institution admin, open **People & roles**. Enter **Email**, **Name** and an **Initial password** of at least 12 characters, select **Role**, then click **Add person**. The new user can sign in on the same login page immediately. Email addresses must be unique across the installation.
+
+| Role in the form | Current access |
+| --- | --- |
+| Student | Browse published courses, self-enrol, complete lessons and view own progress. |
+| Teacher | Read courses, lessons and enrolments within the assigned scope. |
+| Content author | Create, edit and publish courses. |
+| Institution admin | Manage institution users, roles, content and tenant audit access. |
+
+The form creates institution-wide role bindings. Course-scoped bindings are supported through the role-assignment API. Examiner, Lab Admin and Parent/Mentor roles are defined but have no permissions in this slice, so the form hides them. Editing an existing user's roles is currently an API operation; the page lists those roles but has no role-edit controls.
 
 ## Configuration
 
@@ -66,9 +112,12 @@ A platform admin cannot see an institution's people or learner data (by design).
 | `LMS_DEFAULT_ADMIN_EMAIL`, `_NAME`, `_PASSWORD` | Default platform admin, created at startup if absent and never overwritten. |
 | `LMS_COOKIE_SECURE` | `false` only for local HTTP development. |
 | `LMS_ADDR` | API listen address (default `127.0.0.1:8090`). |
+| `UI_PORT`, `VITE_API_PROXY_TARGET` | UI port and API proxy target for the dev script. Set both when using a separate test stack. |
+| `LMS_RUN_DIR` | Dev-stack logs and PID files (default `.run/`); also used by `make stop`. |
 | `KUBECONFIG` | Cluster that hosts the Nexus graph. |
 | `LMS_AUDIT_DSN` | Audit database, runtime role `lms_runtime` (insert and select only). Required; the API refuses to start without a reachable database. |
 | `LMS_AUDIT_MIGRATE_DSN` | Audit database, owner role `lms_owner`. Used only by the one-shot migrate command and by tests, never by the API. |
+| `LMS_AUDIT_VERIFY_DSN` | Optional audit-verification connection override; `audit-verify` otherwise uses `LMS_AUDIT_DSN`. |
 | `LMS_AUDIT_OWNER_PASSWORD`, `LMS_AUDIT_RUNTIME_PASSWORD` | Role passwords, generated into `backend/.env` by `scripts/postgres.sh env`. |
 
 Audit events are written to PostgreSQL before protected changes. If the audit write fails, the request fails closed with HTTP 503; an intent without its later outcome is unresolved and can be queried with `unresolved=true`. `GET /api/audit/events` lists events and `GET /api/audit/verify` checks the caller's chain. Institution admins need `audit:read` and see their tenant chain; platform principals need `platform:audit:read` and see the platform chain. The application role can append and read the ledger, and verification detects chain changes. A database owner can still rewrite it; signed external checkpoints are not implemented.
@@ -76,6 +125,8 @@ Audit events are written to PostgreSQL before protected changes. If the audit wr
 Newly published course versions store an immutable SHA-256 `contentHash`, returned by course detail and enrolment outline for that pinned version. The version-1 canonical encoding is fixed-field JSON (`encoding`, `outcomes`, `modules`): ordered arrays with explicit empty arrays; module fields `id`, `title`, `lessons`; lesson fields `id`, `title`, `kind`, `minutes`, `body`, using Go JSON string escaping. IDs are included; course identity, version number and publication metadata are excluded. Drafts and versions published before this feature omit the hash. Existing published content is not backfilled.
 
 The API sweeps expired and orphaned login sessions at startup and hourly.
+
+All application update paths in `backend/internal/graph` use typed-clientset merge patches. The enrolment activity path preserves the enrolment and its completion children on a rejected update. Generated Nexus `Update` helpers are not called by the application; their error behavior can delete objects.
 
 ## Audit operations
 
@@ -105,8 +156,10 @@ WHERE i.phase = 'intent' AND NOT EXISTS (
 
 ## Testing
 
-- **Backend:** `make test` runs unit tests. `make test-integration` runs the integration suite against a real graph when `KUBECONFIG` points at a cluster with the CRDs and a clean platform. Root `make check-api` validates generated API output, `make typecheck-ui` runs TypeScript build checking, `make check` runs both, and `make check-dev-postgres` validates ledger persistence across container restart and migration.
+- **Backend:** `make test` runs DB-free unit tests. `make test-integration` loads `backend/.env` and runs `go test -tags integration -race -count=1 ./internal/... ./cmd/...` from `backend/`, against the real kind graph and PostgreSQL. The cluster needs current CRDs and the database needs the audit migrations. Tests use their own fixtures; the legacy bootstrap-dependent RBAC test skips on an already bootstrapped cluster. On a shared cluster, preserve developer records/sessions, run on a quiet stack, and compare institution/admin/session counts before and after. Root `make check` checks generated API output and UI types; `make check-dev-postgres` restarts the development database container to check persistence.
 - **End to end:** `make e2e` (with `make dev` running). A fresh tenant and its users/content are created through the public API and removed in teardown. An integration-only graph helper creates throwaway platform admins (including a flagged admin for password-change coverage) and removes them and their sessions afterwards; it uses `backend/.kubeconfig` or `KUBECONFIG`. `E2E_PLATFORM_PASSWORD`, or the first line of `backend/.demo-password` with `make e2e`, supplies the fixture platform password when available; otherwise the helper generates one. Existing platform accounts are not used.
+
+For the isolated stack above, run `E2E_UI_URL=http://localhost:15180 E2E_API_URL=http://127.0.0.1:18090 make e2e`. Install Chromium first if needed with `(cd ui && npx playwright install chromium)`. Login and password-change requests share a 20-attempts-per-minute IP limit; allow a minute between repeated suites. Crash-boundary integration tests deliberately leave unresolved audit intents, which verification reports separately from broken chains; preserve that history.
 
 ## Notes
 

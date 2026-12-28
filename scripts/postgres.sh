@@ -10,6 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${LMS_ENV_FILE:-$ROOT/backend/.env}"
+[[ "$ENV_FILE" = /* ]] || ENV_FILE="$ROOT/backend/$ENV_FILE"
 
 IMAGE="postgres:18.7"
 # The overrides exist so the script can be exercised against a throwaway container.

@@ -6,6 +6,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACK="$ROOT/backend"
 UI="$ROOT/ui"
+ENV_FILE="${LMS_ENV_FILE:-$BACK/.env}"
+[[ "$ENV_FILE" = /* ]] || ENV_FILE="$BACK/$ENV_FILE"
+export LMS_ENV_FILE="$ENV_FILE"
 API_ADDR="${LMS_ADDR:-127.0.0.1:8090}"
 UI_PORT="${UI_PORT:-5180}"
 RUN="${LMS_RUN_DIR:-$ROOT/.run}"
@@ -57,7 +60,7 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 say "Backend: start"
-(cd "$BACK" && set -a && . ./.env && set +a && LMS_ADDR="$API_ADDR" exec env -u LMS_AUDIT_MIGRATE_DSN -u LMS_AUDIT_OWNER_PASSWORD -u LMS_AUDIT_RUNTIME_PASSWORD ./bin/api) >"$RUN/api.log" 2>&1 &
+(cd "$BACK" && set -a && . "$ENV_FILE" && set +a && LMS_ADDR="$API_ADDR" exec env -u LMS_AUDIT_MIGRATE_DSN -u LMS_AUDIT_OWNER_PASSWORD -u LMS_AUDIT_RUNTIME_PASSWORD ./bin/api) >"$RUN/api.log" 2>&1 &
 API_PID=$!
 PIDS+=("$API_PID")
 echo "$API_PID" >"$RUN/api.pid"
@@ -80,7 +83,7 @@ wait_for() { # url name pid
 wait_for "http://$API_ADDR/healthz" api "$API_PID"
 wait_for "http://localhost:$UI_PORT/" ui "$UI_PID"
 
-ADMIN_EMAIL="$(grep '^LMS_DEFAULT_ADMIN_EMAIL=' "$BACK/.env" | cut -d= -f2-)"
+ADMIN_EMAIL="$(grep '^LMS_DEFAULT_ADMIN_EMAIL=' "$ENV_FILE" | cut -d= -f2-)"
 K8S_SERVER="$(kubectl --kubeconfig "$KUBECONFIG_PATH" config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
 cat <<BANNER
 
@@ -95,7 +98,7 @@ cat <<BANNER
   │  Audit ledger (pg)  127.0.0.1:54329  container lms-postgres  (kept by 'make stop')
   │  Logs               $RUN/api.log   $RUN/ui.log
   │  Default admin      ${ADMIN_EMAIL:-not configured}   (configured platform admin)
-  │  Initial password   LMS_DEFAULT_ADMIN_PASSWORD in backend/.env (new accounts only)
+  │  Initial password   LMS_DEFAULT_ADMIN_PASSWORD in $ENV_FILE (new accounts only)
   │  Existing account   Use its current password; editing .env does not reset it.
   │
   │  First run? In another shell:  make demo   (tenant, users, courses via the API)

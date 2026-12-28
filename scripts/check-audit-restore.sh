@@ -10,6 +10,7 @@ DB="${DB:-lms_audit}"
 OWNER="${OWNER:-lms_owner}"
 PORT="${LMS_PG_PORT:-54329}"
 ENV_FILE="${LMS_ENV_FILE:-$ROOT/backend/.env}"
+[[ "$ENV_FILE" = /* ]] || ENV_FILE="$ROOT/backend/$ENV_FILE"
 SCRATCH="lms_audit_restore_$$"
 DUMP="$(mktemp "${TMPDIR:-/tmp}/lms-audit-restore.XXXXXX")"
 CREATED=0

@@ -21,6 +21,8 @@ make dev        # from the repo root: graph + API + UI together, prints all endp
 
 `make dev` starts the Nexus kind cluster and CRDs, starts the audit PostgreSQL container (`lms-postgres`), builds and starts the API (`127.0.0.1:8090`) and the UI (`localhost:5180`), waits until both are healthy, prints the endpoints, and follows both logs. Ctrl-C stops only what it started. Set `LMS_RUN_DIR` to a separate directory when running a concurrent test stack; pass the same value to `make stop` to target its PID files.
 
+Plain `make dev` automatically runs the equivalent of `make -C backend .env`: it creates `backend/.env` only when missing and preserves an existing file. No `LMS_ENV_FILE` setting is needed. To use another file, set `LMS_ENV_FILE` to an absolute path or a path relative to `backend/`; for example, `LMS_ENV_FILE=./.env make dev` selects the same default file. Generation, PostgreSQL setup, migrations, and the API all use that selected file. Its parent directory must already exist. Regenerating the file does not reset passwords for accounts already stored in the cluster.
+
 To create the optional Northfield demo accounts and content on a development installation, run in another shell:
 
 ```sh
@@ -114,6 +116,7 @@ The form creates institution-wide role bindings. Course-scoped bindings are supp
 | `LMS_ADDR` | API listen address (default `127.0.0.1:8090`). |
 | `UI_PORT`, `VITE_API_PROXY_TARGET` | UI port and API proxy target for the dev script. Set both when using a separate test stack. |
 | `LMS_RUN_DIR` | Dev-stack logs and PID files (default `.run/`); also used by `make stop`. |
+| `LMS_ENV_FILE` | Optional env file, default `backend/.env`. Relative paths resolve from `backend/` for Make targets and scripts. |
 | `KUBECONFIG` | Cluster that hosts the Nexus graph. |
 | `LMS_AUDIT_DSN` | Audit database, runtime role `lms_runtime` (insert and select only). Required; the API refuses to start without a reachable database. |
 | `LMS_AUDIT_MIGRATE_DSN` | Audit database, owner role `lms_owner`. Used only by the one-shot migrate command and by tests, never by the API. |

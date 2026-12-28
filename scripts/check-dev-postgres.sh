@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PG="$ROOT/scripts/postgres.sh"
 ENV_FILE="${LMS_ENV_FILE:-$ROOT/backend/.env}"
+[[ "$ENV_FILE" = /* ]] || ENV_FILE="$ROOT/backend/$ENV_FILE"
 CONTAINER="${LMS_PG_CONTAINER:-lms-postgres}"
 VOLUME="${LMS_PG_VOLUME:-lms-postgres-data}"
 CHAIN_ID="$(printf '%064x' "$$")"

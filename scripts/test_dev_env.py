@@ -36,8 +36,8 @@ exec sleep 300
 """)
     output.chmod(0o755)
 elif args == ["run", "./cmd/crdtool"]:
-    pass
-elif args[:1] == ["run"] and args[1] in ("./cmd/audit-migrate", "./cmd/audit-verify", "./cmd/rbac-migrate"):
+    assert Path("build").is_dir(), "datamodel must be generated before CRDs"
+elif args[:1] == ["run"] and args[1] in ("./cmd/audit-migrate", "./cmd/audit-verify", "./cmd/rbac-migrate", "./cmd/dev-admin-sync"):
     assert os.environ["LMS_SIGNING_KEY"] == "test-signing-key"
     assert os.environ["LMS_AUDIT_MIGRATE_DSN"]
     with open(os.environ["TEST_RUN"] + "/commands", "a") as log:
@@ -136,11 +136,20 @@ class DevEnvTests(unittest.TestCase):
             self.assertEqual(selected.read_bytes(), original)
         self.make("audit-verify")
         self.assertEqual((self.run_dir / "commands").read_text().splitlines(), [
-            "./cmd/audit-migrate", "./cmd/rbac-migrate", "./cmd/audit-verify",
+            "./cmd/audit-migrate", "./cmd/rbac-migrate", "./cmd/dev-admin-sync", "./cmd/audit-verify",
         ])
 
     def test_default_generates_backend_env(self):
         self.exercise()
+
+    def test_fresh_checkout_generates_datamodel_before_crds(self):
+        (self.root / "backend/build").rmdir()
+        script = self.root / "backend/scripts/build_datamodel.sh"
+        script.parent.mkdir()
+        script.write_text('#!/bin/sh\nmkdir -p build\ntouch "$TEST_RUN/datamodel.generated"\n')
+        script.chmod(0o755)
+        self.exercise()
+        self.assertTrue((self.run_dir / "datamodel.generated").exists())
 
     def test_default_preserves_existing_env(self):
         self.exercise(existing=True)

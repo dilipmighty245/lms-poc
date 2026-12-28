@@ -14,14 +14,14 @@ A multi-tenant learning management system. The Plan 01 sign-in and learning slic
 Prerequisites: Go 1.27.3+ (matching the Go modules), Node 22.18.0+ (required by the pinned OpenAPI generator), Docker (running), `kind`, `kubectl`, and Git. The Nexus SDK and compiler source both use the published `nexus/v0.0.2` tag. Datamodel generation downloads the source into `backend/.tools/` and builds a versioned compiler there. No sibling framework checkout is required. The first build needs network access to GitHub and the Go module dependencies.
 
 ```sh
-make -C backend datamodel-build  # first checkout, or after datamodel changes
-(cd ui && npm install --no-audit --no-fund)
-make dev        # from the repo root: graph + API + UI together, prints all endpoints
+make dev        # generates the datamodel and .env, installs UI dependencies, starts the stack
 ```
 
 `make dev` starts the Nexus kind cluster and CRDs, starts the audit PostgreSQL container (`lms-postgres`), builds and starts the API (`127.0.0.1:8090`) and the UI (`localhost:5180`), waits until both are healthy, prints the endpoints, and follows both logs. Ctrl-C stops only what it started. Set `LMS_RUN_DIR` to a separate directory when running a concurrent test stack; pass the same value to `make stop` to target its PID files.
 
-Plain `make dev` automatically runs the equivalent of `make -C backend .env`: it creates `backend/.env` only when missing and preserves an existing file. No `LMS_ENV_FILE` setting is needed. To use another file, set `LMS_ENV_FILE` to an absolute path or a path relative to `backend/`; for example, `LMS_ENV_FILE=./.env make dev` selects the same default file. Generation, PostgreSQL setup, migrations, and the API all use that selected file. Its parent directory must already exist. Regenerating the file does not reset passwords for accounts already stored in the cluster.
+Plain `make dev` automatically runs the equivalent of `make -C backend .env`: it creates `backend/.env` only when missing and preserves an existing file. Sign in with `LMS_DEFAULT_ADMIN_EMAIL` and `LMS_DEFAULT_ADMIN_PASSWORD` from that file. Each local development startup synchronizes the default administrator to that password and disables the mandatory password-change prompt for this development account. Restarting with the same `.env` preserves the password and matching sessions. If you delete/regenerate `.env`, or change this account's password through the UI, the next `make dev` resets this one administrator to the password in `.env` and revokes its old sessions. Institution accounts are unaffected. Password hashes cannot be converted back into plaintext; `.env` is the local development credential source.
+
+No `LMS_ENV_FILE` setting is needed. To use another file, set `LMS_ENV_FILE` to an absolute path or a path relative to `backend/`; for example, `LMS_ENV_FILE=./.env make dev` selects the same default file. Generation, PostgreSQL setup, migrations, and the API all use that selected file. Its parent directory must already exist.
 
 To create the optional Northfield demo accounts and content on a development installation, run in another shell:
 
@@ -31,9 +31,9 @@ make demo       # provisions a tenant, users and courses through the real HTTP A
 
 The demo command needs the demo platform account's password when reusing an existing installation; see [Accounts](#accounts). To create your own institution instead, use the platform administrator workflow below.
 
-The audit ledger lives in PostgreSQL (`postgres:18.7`, container `lms-postgres`, `127.0.0.1:54329`, named volume `lms-postgres-data`). `make stop` and Ctrl-C leave the container and its data alone. To start over: `docker rm -f lms-postgres && docker volume rm lms-postgres-data`.
+The audit ledger lives in PostgreSQL (`postgres:18.7`, container `lms-postgres`, `127.0.0.1:54329`, named volume `lms-postgres-data`). `make stop` and Ctrl-C keep the cluster, database and credentials. **`make clean` deletes all local LMS data:** the kind cluster, PostgreSQL container/volume, `.env`, `.demo-password`, kubeconfig, generated clients/binaries, compiler cache, UI dependencies and run/test artifacts. Run `make dev` afterward for a fresh installation and generated password. Docker must be running for cleanup. Shared Docker images, Go/npm caches, other projects and source files are preserved. Custom cleanup paths must be inside this checkout; run directories must be under `.run/` or start with `.run-`.
 
-Generate `backend/build/` before starting a fresh checkout: the current dev script applies CRDs before its generated-build fallback. After datamodel changes, run `make -C backend datamodel-build` and `make -C backend crds`; `make dev` also applies the CRDs at startup. Keep generated backend build output out of git.
+`make dev` generates `backend/build/` before applying CRDs when the generated code is missing. After datamodel changes, run `make -C backend datamodel-build` and `make -C backend crds`; `make dev` also applies the CRDs at startup. Keep generated backend build output out of git.
 
 To run a separate test stack alongside a developer's stack, use separate ports and run files:
 
@@ -51,6 +51,7 @@ Stop that stack with Ctrl-C in its terminal, or `LMS_RUN_DIR="$PWD/.run/manual-c
 | --- | --- |
 | `make dev` | Start the graph, API and UI; print endpoints; follow logs. |
 | `make stop` | Stop the processes started by `make dev` (from another shell). |
+| `make clean` | Delete all local LMS records, cluster/database storage, credentials and generated files. |
 | `make demo` | Seed a demo tenant, users and courses via the API. Needs the stack running. |
 | `make e2e` | Playwright learner and admin journeys against the running stack. |
 | `make test` | Backend unit tests (RBAC matrix, route-policy coverage). |
@@ -68,7 +69,7 @@ Backend-only targets live in [backend/Makefile](backend/Makefile): `datamodel-bu
 
 | Account | Role | Notes |
 | --- | --- | --- |
-| Configured `LMS_DEFAULT_ADMIN_EMAIL` | Platform admin | Seeded at API startup. Provisions and deletes institutions. `LMS_DEFAULT_ADMIN_PASSWORD` is the initial seed password; after a password change, use the new password. |
+| Configured `LMS_DEFAULT_ADMIN_EMAIL` | Platform admin | With `make dev`, uses `LMS_DEFAULT_ADMIN_PASSWORD` from `.env` on every startup. Provisions and deletes institutions. |
 | `platform@northfield.example` | Demo platform admin | Created by `make demo` through the one-time bootstrap endpoint, if bootstrap has not already happened. |
 | `admin@northfield.example` | Institution admin | Created by `make demo`. Manages people and roles. |
 | `author@`, `teacher@`, `student1@`, `student2@northfield.example` | Content author, teacher, learners | Created by `make demo`. |
@@ -77,7 +78,7 @@ The demo command uses `LMS_DEMO_PASSWORD` when supplied; otherwise it generates 
 
 `backend/.demo-password` is an optional, gitignored local convenience file whose first line is used by `make e2e` when no `E2E_PLATFORM_PASSWORD` is provided. Its contents do not automatically apply to institutions provisioned through the UI.
 
-A newly created environment-seeded default admin must change its password before using the platform. `/api/me` returns `mustChangePassword`; while true, the API allows only identity lookup, password change, logout and refresh. `POST /api/auth/password/change` verifies the current password, enforces the password policy, rejects reuse and revokes every other session. Incorrect current passwords count toward the login lockout, and the endpoint shares login rate limits. Existing admins are never overwritten or retroactively flagged; bootstrap and provisioned admins are not flagged.
+Outside the explicit `make dev` workflow, a newly created environment-seeded default admin must change its password before using the platform. `/api/me` returns `mustChangePassword`; while true, the API allows only identity lookup, password change, logout and refresh. `POST /api/auth/password/change` verifies the current password, enforces the password policy, rejects reuse and revokes every other session. Incorrect current passwords count toward the login lockout, and the endpoint shares login rate limits. Normal API startup never overwrites an existing admin; bootstrap and provisioned admins are not flagged. Only the local development launcher invokes `dev-admin-sync`, before the API is running; production startup does not use it.
 
 A platform admin cannot see an institution's people or learner data (by design). To manage people, sign in as an institution admin.
 
@@ -111,7 +112,7 @@ The form creates institution-wide role bindings. Course-scoped bindings are supp
 | --- | --- |
 | `LMS_SIGNING_KEY` | Ed25519 seed for access tokens. Required. The service refuses to start without it; there is no default. |
 | `LMS_BOOTSTRAP_TOKEN` | One-time secret for creating the first platform admin (`POST /api/platform/bootstrap`). |
-| `LMS_DEFAULT_ADMIN_EMAIL`, `_NAME`, `_PASSWORD` | Default platform admin, created at startup if absent and never overwritten. |
+| `LMS_DEFAULT_ADMIN_EMAIL`, `_NAME`, `_PASSWORD` | Default platform admin. `make dev` synchronizes this account's password; normal API startup creates it only if absent. |
 | `LMS_COOKIE_SECURE` | `false` only for local HTTP development. |
 | `LMS_ADDR` | API listen address (default `127.0.0.1:8090`). |
 | `UI_PORT`, `VITE_API_PROXY_TARGET` | UI port and API proxy target for the dev script. Set both when using a separate test stack. |

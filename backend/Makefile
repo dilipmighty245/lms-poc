@@ -1,4 +1,4 @@
-.PHONY: datamodel-build cluster crds build test test-integration run demo audit-migrate audit-verify rbac-migrate
+.PHONY: datamodel-build cluster crds build test test-integration run demo audit-migrate audit-verify rbac-migrate dev-admin-sync
 
 KIND_CLUSTER ?= lms
 ENV_FILE := $(abspath $(or $(LMS_ENV_FILE),.env))
@@ -27,6 +27,9 @@ audit-verify:
 
 rbac-migrate:
 	set -a; . "$(ENV_FILE)" && { set +a; go run ./cmd/rbac-migrate; }
+
+dev-admin-sync:
+	set -a; . "$(ENV_FILE)" && { set +a; LMS_DEV_ADMIN_SYNC=1 go run ./cmd/dev-admin-sync; }
 
 test:
 	go test ./internal/...

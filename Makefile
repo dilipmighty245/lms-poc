@@ -1,4 +1,4 @@
-.PHONY: dev stop demo e2e test test-integration generate-api check-api check-dev-postgres check-audit-restore typecheck-ui check
+.PHONY: dev stop clean demo e2e test test-integration generate-api check-api check-dev-postgres check-audit-restore typecheck-ui check
 
 generate-api:
 	@cd ui && npx openapi-ts -f openapi-ts.config.ts && node scripts/generate-operations.mjs
@@ -23,6 +23,10 @@ check: check-api typecheck-ui
 # Start Nexus (kind), the API and the UI; print endpoints; follow logs.
 dev:
 	@./scripts/dev.sh
+
+# Delete all local LMS data, credentials, cluster, database and generated files.
+clean:
+	@./scripts/clean.sh
 
 # Stop only the processes started by `make dev` (recorded in .run/*.pid). The audit
 # PostgreSQL container (lms-postgres) and its volume are deliberately left running.

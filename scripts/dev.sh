@@ -17,7 +17,7 @@ mkdir -p "$RUN"
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
-for tool in go node npm docker kind kubectl lsof curl; do
+for tool in go node npm docker kind kubectl lsof curl git; do
   command -v "$tool" >/dev/null || die "$tool is required but not installed"
 done
 docker info >/dev/null 2>&1 || die "Docker is not running"
@@ -27,11 +27,13 @@ API_PORT="${API_ADDR##*:}"
 port_busy "$API_PORT" && die "port $API_PORT is already in use (run 'make stop' if it is a previous 'make dev')"
 port_busy "$UI_PORT" && die "port $UI_PORT is already in use (run 'make stop' if it is a previous 'make dev')"
 
+say "Datamodel: generate if missing"
+[ -d "$BACK/build" ] || make -s -C "$BACK" datamodel-build >/dev/null
+
 say "Nexus graph: kind cluster + CRDs"
 make -s -C "$BACK" crds >/dev/null
 
-say "Backend: build"
-[ -d "$BACK/build" ] || make -s -C "$BACK" datamodel-build >/dev/null
+say "Backend: build and persistent development credentials"
 make -s -C "$BACK" build .env
 KUBECONFIG_PATH="$BACK/.kubeconfig"
 
@@ -40,10 +42,11 @@ say "Audit ledger: PostgreSQL"
 "$ROOT/scripts/postgres.sh" up
 make -s -C "$BACK" audit-migrate
 make -s -C "$BACK" rbac-migrate
+make -s -C "$BACK" dev-admin-sync
 
-if [ ! -d "$UI/node_modules" ]; then
+if [ ! -x "$UI/node_modules/.bin/vite" ]; then
   say "UI: npm install"
-  (cd "$UI" && npm install --no-audit --no-fund >/dev/null)
+  (cd "$UI" && npm install --prefer-offline --no-audit --no-fund >/dev/null)
 fi
 
 PIDS=()
@@ -56,8 +59,10 @@ cleanup() {
   done
   : >"$RUN/api.pid"
   : >"$RUN/ui.pid"
+  : >"$RUN/dev.pid"
 }
 trap cleanup INT TERM EXIT
+echo "$$" >"$RUN/dev.pid"
 
 say "Backend: start"
 (cd "$BACK" && set -a && . "$ENV_FILE" && set +a && LMS_ADDR="$API_ADDR" exec env -u LMS_AUDIT_MIGRATE_DSN -u LMS_AUDIT_OWNER_PASSWORD -u LMS_AUDIT_RUNTIME_PASSWORD ./bin/api) >"$RUN/api.log" 2>&1 &
@@ -98,8 +103,8 @@ cat <<BANNER
   │  Audit ledger (pg)  127.0.0.1:54329  container lms-postgres  (kept by 'make stop')
   │  Logs               $RUN/api.log   $RUN/ui.log
   │  Default admin      ${ADMIN_EMAIL:-not configured}   (configured platform admin)
-  │  Initial password   LMS_DEFAULT_ADMIN_PASSWORD in $ENV_FILE (new accounts only)
-  │  Existing account   Use its current password; editing .env does not reset it.
+  │  Password           LMS_DEFAULT_ADMIN_PASSWORD in $ENV_FILE
+  │  Local dev          This account is synchronized with .env at each make dev.
   │
   │  First run? In another shell:  make demo   (tenant, users, courses via the API)
   │  Browser tests:                make e2e

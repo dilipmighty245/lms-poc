@@ -75,18 +75,19 @@ echo "==> [5/6] Syncing generated client code back to repository..."
 cp -r "${GOPATH}/src/lms-poc/build/"* "${BUILD_DIR}/"
 
 # Replace module imports
-find "${BUILD_DIR}" -type f -name "*.go" -exec sed -i '' -e "s|nexustempmodule/|${MODULE_PATH}/|g" {} +
+find "${BUILD_DIR}" -type f -name "*.go" -exec sed -i.bak -e "s|nexustempmodule/|${MODULE_PATH}/|g" {} +
 
 # GraphQL server is not used by this backend
 rm -rf "${BUILD_DIR}/nexus-gql"
 
 # Fix Go 1.24+ non-constant format string vet rule in generated client
 if [ -f "${BUILD_DIR}/nexus-client/client.go" ]; then
-  sed -i '' -e 's|fmt.Sprintf("parent found (event loop is stalled) " + nc.DisplayName())|fmt.Sprintf("parent found (event loop is stalled) %s", nc.DisplayName())|g' "${BUILD_DIR}/nexus-client/client.go"
-  sed -i '' -e 's|logger\.Fatalf("\[Get\([a-zA-Z]*\)ByName\] Getting version of Object: %s failed with error %v"|logger.Debugf("[Get\1ByName] Getting version of Object: %s failed with error %v"|g' "${BUILD_DIR}/nexus-client/client.go"
-  sed -i '' -e 's|logger\.Fatalf("\[Get\([a-zA-Z]*\)ByName\] Getting version of Object: %s in write cache failed with error %v"|logger.Debugf("[Get\1ByName] Getting version of Object: %s in write cache failed with error %v"|g' "${BUILD_DIR}/nexus-client/client.go"
+  sed -i.bak -e 's|fmt.Sprintf("parent found (event loop is stalled) " + nc.DisplayName())|fmt.Sprintf("parent found (event loop is stalled) %s", nc.DisplayName())|g' "${BUILD_DIR}/nexus-client/client.go"
+  sed -i.bak -e 's|logger\.Fatalf("\[Get\([a-zA-Z]*\)ByName\] Getting version of Object: %s failed with error %v"|logger.Debugf("[Get\1ByName] Getting version of Object: %s failed with error %v"|g' "${BUILD_DIR}/nexus-client/client.go"
+  sed -i.bak -e 's|logger\.Fatalf("\[Get\([a-zA-Z]*\)ByName\] Getting version of Object: %s in write cache failed with error %v"|logger.Debugf("[Get\1ByName] Getting version of Object: %s in write cache failed with error %v"|g' "${BUILD_DIR}/nexus-client/client.go"
 fi
 
+find "${BUILD_DIR}" -type f -name '*.bak' -delete
 
 echo "==> [6/6] Verifying Go compilation of generated client..."
 (cd "${REPO_ROOT}" && go build -v ./build/nexus-client ./build/client/... ./build/apis/... ./build/helper ./build/common > /dev/null)

@@ -94,7 +94,9 @@ cat <<BANNER
   │  Nexus graph (k8s)  $K8S_SERVER   (kubeconfig: backend/.kubeconfig)
   │  Audit ledger (pg)  127.0.0.1:54329  container lms-postgres  (kept by 'make stop')
   │  Logs               $RUN/api.log   $RUN/ui.log
-  │  Default admin      ${ADMIN_EMAIL:-not configured}   (platform admin; password: LMS_DEFAULT_ADMIN_PASSWORD in backend/.env)
+  │  Default admin      ${ADMIN_EMAIL:-not configured}   (configured platform admin)
+  │  Initial password   LMS_DEFAULT_ADMIN_PASSWORD in backend/.env (new accounts only)
+  │  Existing account   Use its current password; editing .env does not reset it.
   │
   │  First run? In another shell:  make demo   (tenant, users, courses via the API)
   │  Browser tests:                make e2e

@@ -11,7 +11,7 @@ A multi-tenant learning management system. The Plan 01 sign-in and learning slic
 
 ## Quick start
 
-Prerequisites: Go 1.27.3+ (matching the Go modules), Node 22.18.0+ (required by the pinned OpenAPI generator), Docker (running), `kind`, `kubectl`, and Git. The Nexus SDK is downloaded as Go module `nexus/v0.0.2`; datamodel generation downloads framework source tag `v0.0.68` into `backend/.tools/` and builds a versioned compiler there. No sibling framework checkout is required. The first build needs network access to GitHub and the Go module dependencies.
+Prerequisites: Go 1.27.3+ (matching the Go modules), Node 22.18.0+ (required by the pinned OpenAPI generator), Docker (running), `kind`, `kubectl`, and Git. The Nexus SDK and compiler source both use the published `nexus/v0.0.2` tag. Datamodel generation downloads the source into `backend/.tools/` and builds a versioned compiler there. No sibling framework checkout is required. The first build needs network access to GitHub and the Go module dependencies.
 
 ```sh
 make -C backend datamodel-build  # first checkout, or after datamodel changes

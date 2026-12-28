@@ -2,20 +2,21 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FRAMEWORK_VERSION="v0.0.68"
+FRAMEWORK_VERSION="v0.0.2"
+FRAMEWORK_TAG="nexus/${FRAMEWORK_VERSION}"
 FRAMEWORK_DIR="${REPO_ROOT}/.tools/framework-${FRAMEWORK_VERSION}"
 COMPILER_DIR="${FRAMEWORK_DIR}/compiler"
 DATAMODEL_DIR="${REPO_ROOT}/datamodel"
 BUILD_DIR="${REPO_ROOT}/build"
 MODULE_PATH="lms-poc/build"
 
-echo "==> [1/6] Preparing datamodel and compiler (${FRAMEWORK_VERSION})..."
+echo "==> [1/6] Preparing datamodel and compiler (${FRAMEWORK_TAG})..."
 if [ ! -d "${FRAMEWORK_DIR}" ]; then
   mkdir -p "${REPO_ROOT}/.tools"
   (
     framework_tmp="$(mktemp -d "${REPO_ROOT}/.tools/framework-download.XXXXXX")"
     trap 'rm -rf "${framework_tmp}"' EXIT
-    git -c advice.detachedHead=false clone --quiet --depth 1 --single-branch --branch "${FRAMEWORK_VERSION}" \
+    git -c advice.detachedHead=false clone --quiet --depth 1 --single-branch --branch "${FRAMEWORK_TAG}" \
       https://github.com/dilipmighty245/graph-framework-for-microservices.git \
       "${framework_tmp}/source"
     mv "${framework_tmp}/source" "${FRAMEWORK_DIR}"

@@ -53,8 +53,4 @@ require (
 	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 )
 
-// Until the v0.0.2 module tags are pushed, resolve the framework from the sibling checkout.
-replace (
-	github.com/dilipmighty245/graph-framework-for-microservices/nexus => ../../graph-framework-for-microservices/nexus
-	lms-poc/datamodel => ./datamodel
-)
+replace lms-poc/datamodel => ./datamodel

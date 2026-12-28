@@ -11,7 +11,7 @@ A multi-tenant learning management system. The Plan 01 sign-in and learning slic
 
 ## Quick start
 
-Prerequisites: Go 1.27.3+ (matching the Go modules), Node 22.18.0+ (required by the pinned OpenAPI generator), Docker (running), `kind`, `kubectl`, and the sibling checkout `../graph-framework-for-microservices` (Nexus compiler and runtime).
+Prerequisites: Go 1.27.3+ (matching the Go modules), Node 22.18.0+ (required by the pinned OpenAPI generator), Docker (running), `kind`, `kubectl`, and Git. The Nexus SDK is downloaded as Go module `nexus/v0.0.2`; datamodel generation downloads framework source tag `v0.0.68` into `backend/.tools/` and builds a versioned compiler there. No sibling framework checkout is required. The first build needs network access to GitHub and the Go module dependencies.
 
 ```sh
 make -C backend datamodel-build  # first checkout, or after datamodel changes
@@ -165,6 +165,6 @@ For the isolated stack above, run `E2E_UI_URL=http://localhost:15180 E2E_API_URL
 
 - `backend/.env`, `.kubeconfig`, `.demo-password`, `bin/`, logs, `node_modules` and `package-lock.json` are gitignored. Never commit secrets.
 - Run `npm install` in `ui/` against the public registry (`ui/.npmrc` pins it).
-- Until the framework tags (`nexus/v0.0.2`) are pushed, `backend/go.mod` resolves the framework from the sibling checkout via `replace`, so the backend only builds with that checkout next to this repo.
+- Framework dependencies are pinned to published release tags. `backend/go.mod` keeps only the local datamodel replacement; `backend/.tools/` caches the downloaded compiler source and binary and stays out of git.
 - The generated Nexus CRDs have no schema; `backend/cmd/crdtool` adds a permissive one so Kubernetes accepts them.
 - Nexus `Add*` calls are idempotent and swallow "already exists", so uniqueness (emails, bootstrap) is enforced in the graph layer.
